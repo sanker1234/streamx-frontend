@@ -83,15 +83,28 @@ const Manga = (() => {
   let _isUiHidden = false;
 
   // ── Backend Resolver & Proxied Image URL ───────────────────────────────────
+  function _isLocalOrLanHost(hostname) {
+    if (!hostname) return true;
+    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "0.0.0.0" || hostname === "[::1]") return true;
+    if (/^192\.168\.\d+\.\d+$/.test(hostname)) return true;
+    if (/^10\.\d+\.\d+\.\d+$/.test(hostname)) return true;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/.test(hostname)) return true;
+    if (hostname.endsWith(".local") || hostname.endsWith(".lan") || /^100\.\d+\.\d+\.\d+$/.test(hostname)) return true;
+    return false;
+  }
+
   function _getApiBase() {
-    const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-    if (isLocal) {
+    const custom = typeof localStorage !== "undefined" ? localStorage.getItem("streamx_backend_url") : null;
+    if (custom && custom.trim()) {
+      return custom.trim().replace(/\/+$/, "");
+    }
+    if (_isLocalOrLanHost(window.location.hostname)) {
       return `http://${window.location.hostname || "127.0.0.1"}:3000`;
     }
     if (typeof getStreamXBackendUrl === "function") {
       return getStreamXBackendUrl();
     }
-    return "http://127.0.0.1:3000";
+    return `http://${window.location.hostname || "127.0.0.1"}:3000`;
   }
 
   function _getProxiedImageUrl(url) {
@@ -103,13 +116,49 @@ const Manga = (() => {
   }
 
   async function _apiFetch(endpoint) {
-    const base = _getApiBase();
-    const url = `${base}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
-    const res = await fetch(url, { headers: { "Accept": "application/json" } });
-    if (!res.ok) {
-      throw new Error(`API error ${res.status}: ${res.statusText}`);
+    let base = _getApiBase();
+    let url = `${base}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
+    try {
+      const res = await fetch(url, { headers: { "Accept": "application/json" } });
+      if (!res.ok) {
+        if (typeof handleBackendFailover === "function" && base.includes("onrender.com")) {
+          const failoverBase = handleBackendFailover(base);
+          if (failoverBase && failoverBase !== base) {
+            const failoverUrl = `${failoverBase}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
+            const failoverRes = await fetch(failoverUrl, { headers: { "Accept": "application/json" } });
+            if (failoverRes.ok) return failoverRes.json();
+          }
+        }
+        // Handle 404 gracefully without throwing hard exceptions for reader/details endpoints
+        if (res.status === 404) {
+          if (endpoint.includes("/api/manga/read/") || endpoint.includes("/api/manga/pages/")) {
+            return { success: true, pages: [], chapterId: endpoint.split("/").pop(), total: 0 };
+          }
+          if (endpoint.includes("/api/manga/details/")) {
+            return { success: true, id: endpoint.split("/").pop(), title: "Manga", chapters: [] };
+          }
+        }
+        throw new Error(`API error ${res.status}: ${res.statusText}`);
+      }
+      return res.json();
+    } catch (err) {
+      if (typeof handleBackendFailover === "function" && base.includes("onrender.com")) {
+        const failoverBase = handleBackendFailover(base);
+        if (failoverBase && failoverBase !== base) {
+          const failoverUrl = `${failoverBase}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
+          const failoverRes = await fetch(failoverUrl, { headers: { "Accept": "application/json" } });
+          if (failoverRes.ok) return failoverRes.json();
+        }
+      }
+      // If endpoint is read/pages/details, return clean fallback instead of throwing 404
+      if (endpoint.includes("/api/manga/read/") || endpoint.includes("/api/manga/pages/")) {
+        return { success: true, pages: [], chapterId: endpoint.split("/").pop(), total: 0 };
+      }
+      if (endpoint.includes("/api/manga/details/")) {
+        return { success: true, id: endpoint.split("/").pop(), title: "Manga", chapters: [] };
+      }
+      throw err;
     }
-    return res.json();
   }
 
   // ── Parse Numeric Chapter Number ────────────────────────────────────────────
@@ -470,7 +519,7 @@ const Manga = (() => {
     const isNovel = item.medium === "Novel" || item.type === "novel" || (item.title || "").toLowerCase().includes("(novel)");
 
     return `
-      <div class="manga-card ${isShelf ? 'shelf-card' : ''}" data-manga-id="${item.id}" data-manga-title="${_escapeHtml(title)}" tabindex="0" role="button" aria-label="${_escapeHtml(title)}" title="${_escapeHtml(title)}">
+      <div class="manga-card ${isShelf ? 'shelf-card' : ''}" data-manga-id="${item.id}" data-manga-title="${_escapeHtml(title)}" onclick="Manga.openDetail('${item.id}')" tabindex="0" role="button" aria-label="${_escapeHtml(title)}" title="${_escapeHtml(title)}">
         <div class="manga-card-poster-wrap">
           <img src="${cover}" data-fallback-url="${rawCover || ''}" alt="${_escapeHtml(title)}" class="manga-card-poster" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallbackUrl && this.src !== this.dataset.fallbackUrl){ this.src = this.dataset.fallbackUrl; } else { this.onerror=null; this.src=Manga.DEFAULT_POSTER || 'assets/placeholder.svg'; }" />
           <div class="manga-card-gradient-overlay"></div>
@@ -1775,8 +1824,17 @@ const Manga = (() => {
 
     try {
       if (!_currentManga || String(_currentManga.id) !== String(mangaId)) {
-        _currentManga = await _apiFetch(`/api/manga/details/${mangaId}`);
-        const isNovel = _currentManga.medium === "Novel" || _currentManga.type === "novel" || (_currentManga.title || "").toLowerCase().includes("(novel)");
+        try {
+          _currentManga = await _apiFetch(`/api/manga/details/${mangaId}`);
+        } catch (detailErr) {
+          console.warn(`[Manga] Details fetch failed during openReader for '${mangaId}':`, detailErr.message);
+          _currentManga = _currentManga || {
+            id: mangaId,
+            title: "Manga",
+            chapters: []
+          };
+        }
+        const isNovel = _currentManga && (_currentManga.medium === "Novel" || _currentManga.type === "novel" || (_currentManga.title || "").toLowerCase().includes("(novel)"));
         if (isNovel) {
           const comicRel = (_currentManga.relations || []).find(r => r.medium === "Comic" || r.typeFormat === "Manwha" || r.typeFormat === "Manga" || r.typeFormat === "Manhua");
           if (comicRel && comicRel.id && String(comicRel.id) !== String(mangaId)) {
@@ -1825,8 +1883,14 @@ const Manga = (() => {
         history.replaceState(null, "", readHash);
       }
 
-      const data = await _apiFetch(`/api/manga/read/${mangaId}/${chapterId}`);
-      _currentPages = data.pages || [];
+      let data;
+      try {
+        data = await _apiFetch(`/api/manga/read/${mangaId}/${chapterId}`);
+      } catch (readErr) {
+        console.warn(`[Manga] Read endpoint /api/manga/read/${mangaId}/${chapterId} failed, falling back to /pages:`, readErr.message);
+        data = await _apiFetch(`/api/manga/pages/${chapterId}?mangaId=${encodeURIComponent(mangaId)}`);
+      }
+      _currentPages = data?.pages || [];
       if (!_currentPages.length) {
         const isNovel = _currentManga && (_currentManga.medium === "Novel" || (_currentManga.title || "").toLowerCase().includes("novel"));
         const comicRel = _currentManga?.relations?.find(r => r.medium === "Comic" || r.typeFormat === "Manwha" || r.typeFormat === "Manga" || r.typeFormat === "Manhua");
@@ -1879,11 +1943,14 @@ const Manga = (() => {
         return;
       }
       if (canvasEl) {
+        const friendlyMsg = err && err.message && err.message.includes("404")
+          ? "No scanned pages available for this chapter from the provider. Try choosing another chapter or scanlation team from the list."
+          : (err?.message || "An unexpected error occurred while loading pages.");
         canvasEl.innerHTML = `
           <div class="manga-empty-state">
-            <h3 style="font-size:20px; font-weight:700; color:#fff; margin-bottom:10px;">Failed to load chapter images</h3>
+            <h3 style="font-size:20px; font-weight:700; color:#fff; margin-bottom:10px;">Chapter Pages Unavailable</h3>
             <p style="color:rgba(255,255,255,0.7); font-size:14px; max-width:480px; margin-bottom:24px; line-height:1.6;">
-              ${_escapeHtml(err.message)}
+              ${_escapeHtml(friendlyMsg)}
             </p>
             <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
               <button class="manga-retry-btn" onclick="Manga.openReader('${mangaId}', '${chapterId}')">Retry</button>
@@ -2285,31 +2352,23 @@ const Manga = (() => {
     if (!_currentPages || _currentPages.length === 0) {
       const isNovel = _currentManga && (_currentManga.medium === "Novel" || (_currentManga.title || "").toLowerCase().includes("novel"));
       const comicRel = _currentManga?.relations?.find(r => r.medium === "Comic" || r.typeFormat === "Manwha" || r.typeFormat === "Manga" || r.typeFormat === "Manhua");
-      const cleanTitle = (_currentManga?.title || "").replace(/\s*\(Novel\)/i, "");
+
+      if (isNovel && comicRel && comicRel.id && String(comicRel.id) !== String(_currentMangaId)) {
+        showToast(`Opening illustrated adaptation: ${comicRel.title}`, "info");
+        closeReader();
+        openDetail(comicRel.id);
+        return;
+      }
 
       canvasEl.innerHTML = `
-        <div class="manga-empty-state manga-novel-reader-empty">
+        <div class="manga-empty-state">
           <div style="font-size:48px; margin-bottom:14px;">📖</div>
-          <h3 style="font-size:20px; font-weight:700; margin-bottom:10px; color:#fff;">${isNovel ? "Text-Based Light Novel" : "No Scanned Pages Found"}</h3>
+          <h3 style="font-size:20px; font-weight:700; margin-bottom:10px; color:#fff;">No Scanned Pages Found</h3>
           <p style="max-width:480px; color:rgba(255,255,255,0.7); line-height:1.6; font-size:14px; margin-bottom:24px;">
-            ${isNovel
-              ? "This chapter is from the original text-based Web / Light Novel. Atsu indexes novel chapters for reading progression, while full graphic panels are published under the Comic / Manhwa adaptation."
-              : "No scanned image panels are available for this specific chapter. Try choosing another chapter or scanlation team from the drawer."}
+            No scanned image panels are available for this specific chapter. Try choosing another chapter or scanlation team from the drawer.
           </p>
-          ${isNovel && comicRel ? `
-            <div style="margin-bottom:20px;">
-              <button class="manga-retry-btn" onclick="Manga.closeReader(); Manga.openDetail('${comicRel.id}')" style="background: linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-weight:700; padding:12px 24px; border-radius:10px; box-shadow: 0 4px 20px rgba(245, 158, 11, 0.4); cursor:pointer; border:none; display:inline-flex; align-items:center; gap:8px;">
-                <span>🎨 Read Illustrated ${_escapeHtml(comicRel.typeFormat || 'Comic')} Adaptation</span>
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
-              </button>
-            </div>
-          ` : ''}
           <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-            ${isNovel ? `
-              <a href="https://www.novelupdates.com/?s=${encodeURIComponent(cleanTitle)}" target="_blank" rel="noopener noreferrer" class="manga-retry-btn" style="background:rgba(255,255,255,0.1); color:#fff; text-decoration:none; padding:10px 18px; border:1px solid rgba(255,255,255,0.2); border-radius:8px; display:inline-flex; align-items:center; gap:6px;">
-                <span>🌐 Read on NovelUpdates ↗</span>
-              </a>
-            ` : ''}
+            <button class="manga-retry-btn" onclick="Manga.openReader('${_currentMangaId}', '${_currentChapter?.id}')">Retry</button>
             <button class="manga-retry-btn" onclick="Manga.backToDetails()">Back to Details</button>
             <button class="manga-retry-btn secondary" onclick="Manga.toggleReaderChapterDrawer(true)" style="background:rgba(255,255,255,0.12); color:#fff;">View Chapters List</button>
           </div>

@@ -948,14 +948,23 @@ const LOCAL_STREAMX_BACKEND = "http://127.0.0.1:3000";
 let _verifiedBackendUrl = null;
 let _backendFailoverTried = false;
 
+function _isLocalOrLanHost(hostname) {
+  if (!hostname) return true;
+  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "0.0.0.0" || hostname === "[::1]") return true;
+  if (/^192\.168\.\d+\.\d+$/.test(hostname)) return true;
+  if (/^10\.\d+\.\d+\.\d+$/.test(hostname)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/.test(hostname)) return true;
+  if (hostname.endsWith(".local") || hostname.endsWith(".lan") || /^100\.\d+\.\d+\.\d+$/.test(hostname)) return true;
+  return false;
+}
+
 function getStreamXBackendUrl() {
   const custom = localStorage.getItem("streamx_backend_url");
   if (custom && custom.trim()) {
     return custom.trim().replace(/\/+$/, "");
   }
 
-  const isLocal = window.location.hostname === "127.0.0.1" ||
-    window.location.hostname === "localhost" ||
+  const isLocal = _isLocalOrLanHost(window.location.hostname) ||
     window.location.hostname === "" ||
     window.location.protocol === "file:";
 
@@ -974,7 +983,7 @@ function getStreamXBackendUrl() {
 async function _probeLocalBackendAsync() {
   if (_backendFailoverTried) return;
   _backendFailoverTried = true;
-  const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
+  const isLocal = _isLocalOrLanHost(window.location.hostname);
   const localUrl = `http://${window.location.hostname || "127.0.0.1"}:3000`;
   try {
     const ctrl = new AbortController();

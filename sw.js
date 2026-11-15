@@ -1,28 +1,28 @@
-const CACHE_NAME = "nine-cinejoy-v82";
+const CACHE_NAME = "nine-cinejoy-v83";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./404.html",
-  "./manifest.json?v=82.0",
-  "./favicon.ico?v=82.0",
-  "./css/style.css?v=82.0",
-  "./css/player-universal.css?v=82.0",
-  "./js/config.js?v=82.0",
-  "./js/tmdb.js?v=82.0",
-  "./js/anilist.js?v=82.0",
-  "./js/watchlist.js?v=82.0",
-  "./js/history.js?v=82.0",
-  "./js/mangaHistory.js?v=82.0",
-  "./js/manga.js?v=82.0",
-  "./js/player.js?v=82.0",
-  "./js/universalPlayer.js?v=82.0",
-  "./js/livetv.js?v=82.0",
-  "./js/app.js?v=82.0",
-  "./icons/cinejoy-icon.svg?v=82.0",
-  "./icons/cinejoy-logo.svg?v=82.0",
-  "./icons/icon-192.png?v=82.0",
-  "./icons/icon-512.png?v=82.0"
+  "./manifest.json?v=83.0",
+  "./favicon.ico?v=83.0",
+  "./css/style.css?v=83.0",
+  "./css/player-universal.css?v=83.0",
+  "./js/config.js?v=83.0",
+  "./js/tmdb.js?v=83.0",
+  "./js/anilist.js?v=83.0",
+  "./js/watchlist.js?v=83.0",
+  "./js/history.js?v=83.0",
+  "./js/mangaHistory.js?v=83.0",
+  "./js/manga.js?v=83.0",
+  "./js/player.js?v=83.0",
+  "./js/universalPlayer.js?v=83.0",
+  "./js/livetv.js?v=83.0",
+  "./js/app.js?v=83.0",
+  "./icons/cinejoy-icon.svg?v=83.0",
+  "./icons/cinejoy-logo.svg?v=83.0",
+  "./icons/icon-192.png?v=83.0",
+  "./icons/icon-512.png?v=83.0"
 ];
 
 self.addEventListener("message", event => {
