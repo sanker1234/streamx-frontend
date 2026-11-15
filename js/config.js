@@ -904,9 +904,10 @@ const STREAMX_NAV_SECTIONS = [
     ]
   },
   {
-    section: "Anime & Donghua",
+    section: "Anime, Donghua & Manga",
     items: [
       { id: "anime", label: "Anime", action: "page", target: "anime", icon: "anime" },
+      { id: "manga", label: "Manga", action: "page", target: "manga", icon: "book" },
       { id: "donghua", label: "Donghua", action: "page", target: "donghua", icon: "donghua" }
     ]
   },
@@ -953,19 +954,18 @@ function getStreamXBackendUrl() {
     return custom.trim().replace(/\/+$/, "");
   }
 
-  if (_verifiedBackendUrl) {
-    return _verifiedBackendUrl;
-  }
-
   const isLocal = window.location.hostname === "127.0.0.1" ||
     window.location.hostname === "localhost" ||
     window.location.hostname === "" ||
     window.location.protocol === "file:";
 
   if (isLocal) {
-    _probeLocalBackendAsync();
-    // When running on localhost, default to local backend on port 3000
-    return _verifiedBackendUrl || LOCAL_STREAMX_BACKEND;
+    const host = window.location.hostname || "127.0.0.1";
+    return `http://${host}:3000`;
+  }
+
+  if (_verifiedBackendUrl) {
+    return _verifiedBackendUrl;
   }
 
   return PROD_STREAMX_BACKEND;
@@ -974,22 +974,28 @@ function getStreamXBackendUrl() {
 async function _probeLocalBackendAsync() {
   if (_backendFailoverTried) return;
   _backendFailoverTried = true;
+  const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
+  const localUrl = `http://${window.location.hostname || "127.0.0.1"}:3000`;
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 2500);
-    const res = await fetch(`${LOCAL_STREAMX_BACKEND}/`, { signal: ctrl.signal, cache: "no-store" });
+    const res = await fetch(`${localUrl}/`, { signal: ctrl.signal, cache: "no-store" });
     clearTimeout(t);
     if (res.ok) {
-      _verifiedBackendUrl = LOCAL_STREAMX_BACKEND;
+      _verifiedBackendUrl = localUrl;
     }
   } catch (e) {
-    // When running locally, remain pinned to local backend to avoid breaking local dev endpoints
-    const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
-    _verifiedBackendUrl = isLocal ? LOCAL_STREAMX_BACKEND : PROD_STREAMX_BACKEND;
+    _verifiedBackendUrl = isLocal ? localUrl : PROD_STREAMX_BACKEND;
   }
 }
 
 function handleBackendFailover(failedUrl) {
+  const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
+  if (isLocal) {
+    const localUrl = `http://${window.location.hostname || "127.0.0.1"}:3000`;
+    _verifiedBackendUrl = localUrl;
+    return localUrl;
+  }
   if (failedUrl && failedUrl.includes("127.0.0.1:3000")) {
     console.warn("[Backend Failover] Local backend unreachable, switching to production cloud backend:", PROD_STREAMX_BACKEND);
     _verifiedBackendUrl = PROD_STREAMX_BACKEND;

@@ -59,7 +59,8 @@
       if ('caches' in window) {
         caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k !== 'nine-cinejoy-v54' && k !== 'cinejoy-v54') {
+            if (k !== 'nine-cinejoy-v77') {
+            if (k !== 'nine-cinejoy-v78') {
               caches.delete(k);
             }
           });
@@ -68,10 +69,10 @@
     }
   </script>
   <link rel="canonical" href="https://cinejoy.pages.dev/">
-  <link rel="stylesheet" href="css/style.css?v=57.0">
-  <link rel="stylesheet" href="css/player-universal.css?v=57.0">
+  <link rel="stylesheet" href="css/style.css?v=82.0">
+  <link rel="stylesheet" href="css/player-universal.css?v=82.0">
   <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <link rel="manifest" href="manifest.json?v=57.0">
+  <link rel="manifest" href="manifest.json?v=82.0">
 </head>
 <body>
 <!-- ── Premium CineJoy Initial Branded Loading Screen ──────── -->
@@ -174,6 +175,12 @@
         <path d="M12 2l2.4 7.2h7.6l-6.1 4.5 2.3 7.3-6.2-4.5-6.2 4.5 2.3-7.3-6.1-4.5h7.6z" />
       </svg>
       <span>Anime</span>
+    </a>
+    <a href="#/manga" class="glass-nav-item" id="nav-link-manga" onclick="App.showPage('manga'); return false;">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+        <path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/>
+      </svg>
+      <span>Manga</span>
     </a>
     <a href="#/livetv" class="glass-nav-item" id="nav-link-livetv" onclick="App.showPage('livetv'); return false;">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
@@ -319,9 +326,6 @@
   <!-- General entertainment hero banner — TMDB /trending/all/week -->
   <div id="hero" role="banner" aria-label="Featured movies and series"></div>
 
-  <!-- Browse by Provider Row -->
-  <div id="browse-providers-container" class="browse-providers-section"></div>
-
   <!-- ── Interactive Streaming Platform Section (Netflix, Hulu, Prime Video, Disney+, etc.) ── -->
   <section id="streaming-platform-section" class="streaming-platform-section" aria-label="Streaming Platform Spotlight">
   </section>
@@ -371,26 +375,6 @@
 <!-- ── SEPARATE DEDICATED ANIME & DONGHUA WEBPAGE ────── -->
 <div id="page-anime" class="page" style="display:none" role="main" aria-label="Anime and Donghua World">
 
-  <!-- ── Destination Switcher ─────────────── -->
-  <div class="home-destinations-bar anime-destinations-bar" role="tablist" aria-label="Content sections">
-    <button class="dest-btn" id="anime-dest-btn-general" role="tab" aria-selected="false"
-      onclick="App.showPage('home')">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-        <path
-          d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" />
-      </svg>
-      <span>Movies, Series &amp; Dramas</span>
-    </button>
-    <button class="dest-btn active" id="anime-dest-btn-anime" role="tab" aria-selected="true"
-      onclick="App.showPage('anime')">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-        <path
-          d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
-      </svg>
-      <span>Anime &amp; Donghua</span>
-    </button>
-  </div>
-
   <!-- Dedicated anime hero banner — AniList trending -->
   <div id="anime-hero" class="anime-hero-banner" role="banner" aria-label="Featured anime and donghua"></div>
 
@@ -407,6 +391,185 @@
 
   <!-- Dedicated anime and donghua content browsing rows -->
   <div id="anime-home-rows" aria-label="Anime and donghua browsing rows"></div>
+
+</div>
+
+<!-- ── DEDICATED MANGA & COMICS WEBPAGE ─────────────────────── -->
+<div id="page-manga" class="page manga-page" style="display:none" role="main" aria-label="Manga and Comics World">
+
+  <!-- Dedicated Manga Spotlight Hero -->
+  <div id="manga-hero" class="manga-hero-banner" role="banner" aria-label="Featured Manga Spotlight"></div>
+
+  <!-- Dedicated Continue Reading Shelf (dynamically populated) -->
+  <div id="manga-continue-container" class="manga-continue-container" style="display:none;"></div>
+
+  <!-- ── Browse Catalog & Multi-Filter Search Section (Top Positioned) ── -->
+  <section class="manga-catalog-section" id="manga-catalog-section">
+    <div class="manga-section-header">
+      <div class="manga-section-title-wrap">
+        <h2 class="manga-section-title">Browse &amp; Search Catalog</h2>
+      </div>
+      <div class="manga-results-count-badge" id="manga-results-count">Ready</div>
+    </div>
+
+    <!-- Manga Search & Multi-Filters Toolbar -->
+    <div class="manga-toolbar-wrap">
+      <!-- Search Input -->
+      <div class="manga-search-box">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" class="manga-search-icon" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="M21 21l-4.35-4.35"></path>
+        </svg>
+        <input type="text" id="manga-search-input" class="manga-search-input" placeholder="Search by title, creator, or keyword..." oninput="Manga.onSearchInput(this.value)" autocomplete="off" spellcheck="false" />
+        <button class="manga-search-clear-btn" id="manga-search-clear-btn" onclick="Manga.clearSearch()" style="display:none;" title="Clear Search">✕</button>
+      </div>
+
+      <!-- Format Filter Pills -->
+      <div class="manga-filter-pills" role="navigation" aria-label="Manga Formats">
+        <button class="manga-filter-pill active" data-format="all" onclick="Manga.setFormatFilter('all', this)">All Formats</button>
+        <button class="manga-filter-pill" data-format="MANGA" onclick="Manga.setFormatFilter('MANGA', this)">🇯🇵 Manga</button>
+        <button class="manga-filter-pill" data-format="manhwa" onclick="Manga.setFormatFilter('manhwa', this)">🇰🇷 Manhwa (Webtoons)</button>
+        <button class="manga-filter-pill" data-format="manhua" onclick="Manga.setFormatFilter('manhua', this)">🇨🇳 Manhua</button>
+        <button class="manga-filter-pill" data-format="novel" onclick="Manga.setFormatFilter('novel', this)">📖 Light Novels</button>
+      </div>
+
+      <!-- Advanced Multi-Filter Selects Row -->
+      <div class="manga-filters-selects-row">
+        <!-- Genre Select -->
+        <div class="manga-filter-select-box">
+          <label for="manga-filter-genre" class="manga-filter-label">Genre:</label>
+          <select id="manga-filter-genre" class="manga-filter-select" onchange="Manga.applyFilters()">
+            <option value="all">All Genres</option>
+            <option value="Action">Action</option>
+            <option value="Adventure">Adventure</option>
+            <option value="Comedy">Comedy</option>
+            <option value="Drama">Drama</option>
+            <option value="Fantasy">Fantasy</option>
+            <option value="Horror">Horror</option>
+            <option value="Isekai">Isekai</option>
+            <option value="Mystery">Mystery</option>
+            <option value="Romance">Romance</option>
+            <option value="Sci-Fi">Sci-Fi</option>
+            <option value="Shonen">Shonen</option>
+            <option value="Slice of Life">Slice of Life</option>
+            <option value="Sports">Sports</option>
+            <option value="Supernatural">Supernatural</option>
+            <option value="Thriller">Thriller</option>
+          </select>
+        </div>
+
+        <!-- Sort Order Select -->
+        <div class="manga-filter-select-box">
+          <label for="manga-filter-sort" class="manga-filter-label">Sort By:</label>
+          <select id="manga-filter-sort" class="manga-filter-select" onchange="Manga.applyFilters()">
+            <option value="trending">Trending Now</option>
+            <option value="score">Rating (High to Low)</option>
+            <option value="popularity">Most Popular</option>
+            <option value="updated">Latest Updates</option>
+            <option value="title">Title (A - Z)</option>
+          </select>
+        </div>
+
+        <!-- Status Select -->
+        <div class="manga-filter-select-box">
+          <label for="manga-filter-status" class="manga-filter-label">Status:</label>
+          <select id="manga-filter-status" class="manga-filter-select" onchange="Manga.applyFilters()">
+            <option value="all">All Status</option>
+            <option value="RELEASING">Ongoing</option>
+            <option value="FINISHED">Completed</option>
+          </select>
+        </div>
+
+        <!-- Reset Filters Button -->
+        <button class="manga-filter-reset-btn" onclick="Manga.resetFilters()" title="Reset all filters">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+          <span>Reset</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Manga Cards Grid for Catalog & Search -->
+    <div class="manga-content-area">
+      <div id="manga-grid" class="manga-grid" aria-label="Manga Titles"></div>
+    </div>
+  </section>
+
+  <!-- Curated Manga Shelves (Trending, Latest, Popular, Top Rated) -->
+  <section class="manga-shelves-container" id="manga-shelves-container">
+    
+    <!-- 1. Trending Now Shelf -->
+    <div class="manga-shelf-section" id="manga-shelf-trending">
+      <div class="manga-section-header">
+        <div class="manga-section-title-wrap">
+          <h2 class="manga-section-title">Trending Manga</h2>
+        </div>
+        <div class="manga-shelf-nav-controls">
+          <button class="manga-see-all-header-btn" onclick="Manga.viewAllShelf('trending')" title="View all Trending Manga">
+            <span>See all</span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button class="manga-shelf-nav-btn prev" onclick="Manga.scrollShelf('manga-trending-row', -1)" aria-label="Scroll left">‹</button>
+          <button class="manga-shelf-nav-btn next" onclick="Manga.scrollShelf('manga-trending-row', 1)" aria-label="Scroll right">›</button>
+        </div>
+      </div>
+      <div class="manga-cards-scroll-row" id="manga-trending-row"></div>
+    </div>
+
+    <!-- 2. Latest Releases & Newly Added Shelf -->
+    <div class="manga-shelf-section" id="manga-shelf-latest">
+      <div class="manga-section-header">
+        <div class="manga-section-title-wrap">
+          <h2 class="manga-section-title">Latest Releases</h2>
+        </div>
+        <div class="manga-shelf-nav-controls">
+          <button class="manga-see-all-header-btn" onclick="Manga.viewAllShelf('latest')" title="View all Latest Releases">
+            <span>See all</span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button class="manga-shelf-nav-btn prev" onclick="Manga.scrollShelf('manga-latest-row', -1)" aria-label="Scroll left">‹</button>
+          <button class="manga-shelf-nav-btn next" onclick="Manga.scrollShelf('manga-latest-row', 1)" aria-label="Scroll right">›</button>
+        </div>
+      </div>
+      <div class="manga-cards-scroll-row" id="manga-latest-row"></div>
+    </div>
+
+    <!-- 3. All-Time Popular Shelf -->
+    <div class="manga-shelf-section" id="manga-shelf-popular">
+      <div class="manga-section-header">
+        <div class="manga-section-title-wrap">
+          <h2 class="manga-section-title">Popular Manga</h2>
+        </div>
+        <div class="manga-shelf-nav-controls">
+          <button class="manga-see-all-header-btn" onclick="Manga.viewAllShelf('popular')" title="View all Popular Manga">
+            <span>See all</span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button class="manga-shelf-nav-btn prev" onclick="Manga.scrollShelf('manga-popular-row', -1)" aria-label="Scroll left">‹</button>
+          <button class="manga-shelf-nav-btn next" onclick="Manga.scrollShelf('manga-popular-row', 1)" aria-label="Scroll right">›</button>
+        </div>
+      </div>
+      <div class="manga-cards-scroll-row" id="manga-popular-row"></div>
+    </div>
+
+    <!-- 4. Top Rated Shelf -->
+    <div class="manga-shelf-section" id="manga-shelf-top-rated">
+      <div class="manga-section-header">
+        <div class="manga-section-title-wrap">
+          <h2 class="manga-section-title">Top Rated</h2>
+        </div>
+        <div class="manga-shelf-nav-controls">
+          <button class="manga-see-all-header-btn" onclick="Manga.viewAllShelf('top-rated')" title="View all Top Rated Manga">
+            <span>See all</span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+          <button class="manga-shelf-nav-btn prev" onclick="Manga.scrollShelf('manga-top-rated-row', -1)" aria-label="Scroll left">‹</button>
+          <button class="manga-shelf-nav-btn next" onclick="Manga.scrollShelf('manga-top-rated-row', 1)" aria-label="Scroll right">›</button>
+        </div>
+      </div>
+      <div class="manga-cards-scroll-row" id="manga-top-rated-row"></div>
+    </div>
+
+  </section>
 
 </div>
 
@@ -1801,16 +1964,223 @@
   </div>
 </div>
 
+<!-- ── Desktop Manga Card Hover Preview Popover ───────── -->
+<div id="manga-hover-popover" class="card-hover-popover manga-hover-popover" style="display:none;" role="dialog" aria-label="Manga Preview">
+  <div class="chp-backdrop-wrap" onclick="Manga.openDetailFromHover()" style="cursor:pointer;" title="Click to view details">
+    <img id="mhp-img" class="chp-backdrop-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="Manga Preview Backdrop">
+    <div class="chp-backdrop-gradient"></div>
+    <div id="mhp-title" class="chp-title-badge"></div>
+  </div>
+  <div class="chp-body">
+    <div class="chp-actions-row">
+      <button id="mhp-read-btn" class="chp-play-btn chp-read-btn" onclick="Manga.readFromHover()" aria-label="Read" title="Start Reading">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+          <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+        </svg>
+      </button>
+      <button id="mhp-detail-btn" class="chp-circle-btn chp-down-arrow-btn" onclick="Manga.openDetailFromHover()" aria-label="Chapters & Details" title="Chapters & Details">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+      </button>
+    </div>
+    <div id="mhp-progress-wrap" class="chp-progress-wrap" style="display:none;">
+      <div class="chp-progress-bar"><div id="mhp-progress-fill" class="chp-progress-fill" style="width:0%;"></div></div>
+      <span id="mhp-progress-text" class="chp-progress-text"></span>
+    </div>
+    <div class="chp-meta-row">
+      <span id="mhp-type-badge" class="chp-badge">MANGA</span>
+      <span id="mhp-status" class="chp-runtime-text">Ongoing</span>
+      <span id="mhp-rating" class="chp-rating">★ 9.0</span>
+    </div>
+    <div id="mhp-genres" class="chp-genres-row"></div>
+  </div>
+</div>
+
+<!-- ── MANGA DETAIL MODAL ─────────────────────────────── -->
+<div id="manga-detail-modal" class="manga-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-label="Manga Details" onclick="if(event.target===this)Manga.closeDetail()">
+  <div class="manga-detail-dialog">
+    <button class="manga-modal-close-btn" onclick="Manga.closeDetail()" aria-label="Close details">✕</button>
+    <div class="manga-detail-body" id="manga-detail-body"></div>
+  </div>
+</div>
+
+<!-- ── CINEMATIC MANGA READER MODAL ──────────────────── -->
+<div id="manga-reader-modal" class="manga-reader-modal" style="display:none; visibility:hidden;" role="dialog" aria-modal="true" aria-label="Manga Reader">
+  <!-- Right-Side Floating Glass Capsule Dock (Non-overlapping, unobtrusive) -->
+  <aside class="manga-reader-header manga-reader-side-dock" id="manga-reader-header" aria-label="Manga Reader Controls">
+    <!-- Close / Exit Reader -->
+    <button class="manga-dock-btn close-btn" onclick="Manga.closeReader()" title="Exit Reader (Esc)" aria-label="Exit Reader">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+    </button>
+
+    <!-- Back to Manga Details Button (Requested by User) -->
+    <button class="manga-dock-btn details-btn" id="manga-dock-details-btn" onclick="Manga.backToDetails()" title="Back to Manga Details" aria-label="Back to Manga Details">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+        <line x1="9" y1="7" x2="15" y2="7"></line>
+        <line x1="9" y1="11" x2="13" y2="11"></line>
+      </svg>
+    </button>
+
+    <div class="manga-dock-divider"></div>
+
+    <!-- All Chapters Drawer Trigger (Search, Scanlations, Sort, Lock) -->
+    <button class="manga-dock-btn list-btn" id="manga-reader-drawer-btn" onclick="Manga.toggleReaderChapterDrawer()" title="Chapters List &amp; Scanlations" aria-label="Chapters List">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="8" y1="6" x2="21" y2="6"></line>
+        <line x1="8" y1="12" x2="21" y2="12"></line>
+        <line x1="8" y1="18" x2="21" y2="18"></line>
+        <line x1="3" y1="6" x2="3.01" y2="6"></line>
+        <line x1="3" y1="12" x2="3.01" y2="12"></line>
+        <line x1="3" y1="18" x2="3.01" y2="18"></line>
+      </svg>
+    </button>
+
+    <!-- Lock to Current Scanlator Group -->
+    <button id="manga-reader-lock-btn" class="manga-dock-btn lock-group-btn" onclick="Manga.toggleLockGroup()" title="Lock Scanlator Group" aria-label="Lock Scanlator Group">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+        <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+      </svg>
+    </button>
+
+    <!-- Reading Mode Cycle Trigger -->
+    <button class="manga-dock-btn mode-btn" id="manga-dock-mode-btn" onclick="Manga.cycleReaderMode()" title="Toggle Reading Mode (Webtoon / Single / Double)" aria-label="Reading Mode">
+      <span id="manga-dock-mode-icon" style="font-size:15px; line-height:1;">📜</span>
+    </button>
+
+    <!-- Panel Brightness & Contrast Trigger -->
+    <button class="manga-dock-btn brightness-btn" id="manga-brightness-btn" onclick="Manga.toggleBrightnessPopup()" title="Brightness &amp; Contrast" aria-label="Brightness">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+        <path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58c-.39-.39-1.03-.39-1.41 0s-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37c-.39-.39-1.03-.39-1.41 0s-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96c.39-.39.39-1.03 0-1.41s-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36c.39-.39.39-1.03 0-1.41s-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/>
+      </svg>
+    </button>
+
+    <!-- Fullscreen Toggle -->
+    <button class="manga-dock-btn fullscreen-btn" id="manga-fullscreen-btn" onclick="Manga.toggleFullscreen()" title="Toggle Fullscreen" aria-label="Fullscreen">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
+        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+      </svg>
+    </button>
+
+    <div class="manga-dock-divider"></div>
+
+    <!-- Quick Prev / Next Chapter Buttons -->
+    <button class="manga-dock-btn nav-btn" id="manga-dock-prev-btn" onclick="Manga.prevChapter()" title="Previous Chapter (Left Arrow)" aria-label="Previous Chapter">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+    </button>
+    <button class="manga-dock-btn nav-btn" id="manga-dock-next-btn" onclick="Manga.nextChapter()" title="Next Chapter (Right Arrow)" aria-label="Next Chapter">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+    </button>
+
+    <!-- Hidden compatibility nodes for element ID preservation -->
+    <div style="display:none;" aria-hidden="true">
+      <h2 id="manga-reader-title">Manga Reader</h2>
+      <select id="manga-reader-group-select" onchange="Manga.onReaderGroupChange(this.value)"></select>
+      <input type="number" id="manga-reader-jump-input" />
+      <select id="manga-reader-chapter-select"></select>
+      <select id="manga-reader-mode-select" onchange="Manga.setReaderMode(this.value)">
+        <option value="webtoon">Webtoon</option>
+        <option value="single">Single</option>
+        <option value="double">Double</option>
+      </select>
+      <span id="manga-lock-btn-text">Lock Group</span>
+      <span id="manga-fullscreen-text">Fullscreen</span>
+      <span id="manga-brightness-text">100%</span>
+    </div>
+  </aside>
+
+  <!-- Floating Brightness & Display Adjustments Popup -->
+  <div id="manga-brightness-popup" class="manga-brightness-popup" style="display:none;" onclick="event.stopPropagation()">
+    <div class="manga-popup-header">
+      <div class="manga-popup-title">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"/></svg>
+        <span>Panel Display &amp; Brightness</span>
+      </div>
+      <button class="manga-popup-close-btn" onclick="Manga.toggleBrightnessPopup(false)">✕</button>
+    </div>
+    <div class="manga-control-row">
+      <div class="manga-control-label">
+        <span>Panel Brightness</span>
+        <span id="manga-bright-disp">100%</span>
+      </div>
+      <input type="range" id="manga-brightness-slider" min="60" max="180" step="5" value="100" oninput="Manga.setBrightness(this.value)" />
+    </div>
+    <div class="manga-control-row">
+      <div class="manga-control-label">
+        <span>Scan Contrast</span>
+        <span id="manga-contrast-disp">100%</span>
+      </div>
+      <input type="range" id="manga-contrast-slider" min="80" max="150" step="5" value="100" oninput="Manga.setContrast(this.value)" />
+    </div>
+    <div class="manga-quick-presets">
+      <button class="manga-preset-pill" onclick="Manga.setPreset(100, 100)">Normal (100%)</button>
+      <button class="manga-preset-pill" onclick="Manga.setPreset(120, 105)">Bright (+20%)</button>
+      <button class="manga-preset-pill" onclick="Manga.setPreset(140, 110)">High (+40%)</button>
+      <button class="manga-preset-pill" onclick="Manga.setPreset(160, 115)">Maximum (+60%)</button>
+    </div>
+  </div>
+
+  <!-- In-Reader Chapters Drawer / Modal (Screenshot 7 & 8 Matching comix.to) -->
+  <div id="manga-reader-drawer-modal" class="manga-reader-drawer-backdrop" style="display:none;" onclick="if(event.target===this)Manga.toggleReaderChapterDrawer(false)">
+    <div class="manga-reader-drawer-dialog">
+      <div class="manga-drawer-header">
+        <div class="manga-drawer-title-row">
+          <h3 class="manga-drawer-title">Chapters</h3>
+          <button class="manga-drawer-close-btn" onclick="Manga.toggleReaderChapterDrawer(false)" aria-label="Close">✕</button>
+        </div>
+        <div class="manga-drawer-toolbar">
+          <div class="manga-drawer-search-box">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" id="manga-drawer-search" placeholder="Search chapter..." oninput="Manga.filterDrawerChapters(this.value)" />
+          </div>
+          <select id="manga-drawer-group-select" class="manga-drawer-group-select" onchange="Manga.onDrawerGroupChange(this.value)" title="Scanlation group"></select>
+          <button class="manga-drawer-sort-btn" id="manga-drawer-sort-btn" onclick="Manga.toggleDrawerSort()">↓ Chapter</button>
+        </div>
+        <div class="manga-drawer-lock-row">
+          <label class="manga-lock-checkbox-label">
+            <input type="checkbox" id="manga-drawer-lock-checkbox" onchange="Manga.setGroupLock(this.checked)" checked />
+            <span class="manga-lock-checkbox-custom"></span>
+            <span>Lock to this group when prev, next chap</span>
+          </label>
+        </div>
+      </div>
+      <div class="manga-drawer-list" id="manga-drawer-list"></div>
+      <div class="manga-drawer-pagination" id="manga-drawer-pagination"></div>
+    </div>
+  </div>
+
+  <!-- Reader Canvas -->
+  <main class="manga-reader-canvas mode-webtoon" id="manga-reader-canvas"></main>
+
+  <!-- Bottom Floating Progress Bar -->
+  <footer class="manga-reader-footer" id="manga-reader-footer">
+    <button class="manga-reader-footer-nav-btn prev" id="manga-reader-prev-chapter-btn" onclick="Manga.prevChapter()">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+      <span>Prev Chapter</span>
+    </button>
+    <div class="manga-reader-progress-pill" onclick="Manga.toggleReaderChapterDrawer()" style="cursor: pointer;" title="Open Chapters &amp; Scanlations">
+      <span id="manga-reader-progress-text">Page 1 / 1</span>
+    </div>
+    <button class="manga-reader-footer-nav-btn next" id="manga-reader-next-chapter-btn" onclick="Manga.nextChapter()">
+      <span>Next Chapter</span>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+    </button>
+  </footer>
+</div>
+
 <!-- ── Scripts — loaded in dependency order ───────── -->
-<script src="js/config.js?v=57.0"></script>
-<script src="js/tmdb.js?v=57.0"></script>
-<script src="js/anilist.js?v=57.0"></script>
-<script src="js/watchlist.js?v=57.0"></script>
-<script src="js/history.js?v=57.0"></script>
-<script src="js/universalPlayer.js?v=57.0"></script>
-<script src="js/player.js?v=57.0"></script>
-<script src="js/livetv.js?v=57.0"></script>
-<script src="js/app.js?v=57.0"></script>
+<script src="js/config.js?v=82.0"></script>
+<script src="js/tmdb.js?v=82.0"></script>
+<script src="js/anilist.js?v=82.0"></script>
+<script src="js/watchlist.js?v=82.0"></script>
+<script src="js/history.js?v=82.0"></script>
+<script src="js/mangaHistory.js?v=82.0"></script>
+<script src="js/manga.js?v=82.0"></script>
+<script src="js/universalPlayer.js?v=82.0"></script>
+<script src="js/player.js?v=82.0"></script>
+<script src="js/livetv.js?v=82.0"></script>
+<script src="js/app.js?v=82.0"></script>
 
 </body>
 

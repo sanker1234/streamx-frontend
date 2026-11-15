@@ -2699,7 +2699,7 @@ const Player = (() => {
               <span class="sx-subpanel-title" style="font-size:14px; font-weight:700; color:#fff;">NXsha Embed Player</span>
               <span class="sx-subpanel-hint" style="font-size:12px; color:#94a3b8;">Direct Playback · Multi-Language Audio · Ad-Blocked</span>
             </div>
-            <button type="button" onclick="Player.toggleWrapFullscreen()" style="display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:6px; font-size:12px; background:rgba(255,42,109,0.18); border:1px solid rgba(255,42,109,0.35); color:#fff; font-weight:600; cursor:pointer;">
+            <button type="button" onclick="Player.toggleWrapFullscreen()" style="display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:6px; font-size:12px; background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.18); color:#fff; font-weight:600; cursor:pointer;">
               ⛶ Fullscreen View
             </button>
           </div>

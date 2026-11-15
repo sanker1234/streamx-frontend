@@ -12,7 +12,8 @@ window.addEventListener('error', function (e) {
   container.style.position = 'fixed';
   container.style.bottom = '20px';
   container.style.right = '20px';
-  container.style.background = '#e50914';
+  container.style.background = '#18181b';
+  container.style.border = '1px solid rgba(255,255,255,0.2)';
   container.style.color = '#fff';
   container.style.padding = '15px';
   container.style.borderRadius = '8px';
@@ -65,6 +66,7 @@ const App = (() => {
   // ── Crisp UI SVGs (No emoji as UI icons) ───────────────────────────────
   const _STAR_SVG = `<svg class="star-svg" viewBox="0 0 24 24" width="12" height="12" fill="var(--gold)" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`;
   const _PLAY_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`;
+  const _BOOK_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>`;
   const _PLUS_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
   const _CHECK_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
   const _CLOSE_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>`;
@@ -1108,6 +1110,35 @@ const App = (() => {
     }
   }
 
+  // ── Atmospheric Ambient Bleed Controller ────────────────────────────
+  let _currentAmbientImg = "";
+  let _activeAmbientLayer = "a";
+
+  function _updateAmbientBleed(imgUrl) {
+    if (!imgUrl || imgUrl === _currentAmbientImg) return;
+    const bleed = document.getElementById("ambient-bleed");
+    if (!bleed) return;
+
+    const layerA = document.getElementById("ambient-layer-a");
+    const layerB = document.getElementById("ambient-layer-b");
+    if (!layerA || !layerB) return;
+
+    _currentAmbientImg = imgUrl;
+
+    const img = new Image();
+    img.onload = () => {
+      const targetLayer = _activeAmbientLayer === "a" ? layerB : layerA;
+      const outgoingLayer = _activeAmbientLayer === "a" ? layerA : layerB;
+
+      targetLayer.style.backgroundImage = `url("${imgUrl}")`;
+      targetLayer.classList.add("is-active");
+      outgoingLayer.classList.remove("is-active");
+
+      _activeAmbientLayer = _activeAmbientLayer === "a" ? "b" : "a";
+    };
+    img.src = imgUrl;
+  }
+
   function _renderHero() {
     const hero = document.getElementById("hero");
     if (!hero || !_heroItems.length) return;
@@ -1122,6 +1153,7 @@ const App = (() => {
       ? item.rating.toFixed(1) : null;
 
     const backdropImg = item.backdrop || item.poster_lg || item.poster || "";
+    _updateAmbientBleed(backdropImg);
     hero.innerHTML = `
       <div class="hero-backdrop" style="background-image: url('${backdropImg}')"></div>
       <div class="hero-video-layer" id="hero-video-layer"></div>
@@ -1344,6 +1376,7 @@ const App = (() => {
       ? item.rating.toFixed(1) : null;
 
     const backdropImg = item.backdrop || item.poster_lg || item.poster || "";
+    _updateAmbientBleed(backdropImg);
     hero.innerHTML = `
       <div class="hero-backdrop" style="background-image: url('${backdropImg}')"></div>
       <div class="hero-video-layer" id="anime-hero-video-layer"></div>
@@ -1534,7 +1567,6 @@ const App = (() => {
     _generalHomeLoaded = true;
     await Promise.all([
       _loadHero(),
-      _renderBrowseProvidersRow(),
       _renderHomeRows(),
       _renderStreamingPlatformSection()
     ]);
@@ -2181,6 +2213,15 @@ const App = (() => {
     _cardRegistry.set(key, item);
   }
 
+  function getCardItem(media, id) {
+    if (!id) return null;
+    return _cardRegistry.get(`${media || "movie"}:${id}`)
+      || _cardRegistry.get(`manga:${id}`)
+      || _cardRegistry.get(`movie:${id}`)
+      || _cardRegistry.get(`tv:${id}`)
+      || null;
+  }
+
   const CardPreview = (() => {
     let _popoverEl = null;
     let _activeCard = null;
@@ -2206,48 +2247,90 @@ const App = (() => {
         _startHideTimer();
       });
 
-      // Global delegation for .card and .top10-item elements on desktop
-      document.addEventListener("mouseover", (e) => {
-        if (window.innerWidth < 768) return;
-        if (document.body.classList.contains("has-modal-open") || document.body.classList.contains("big-player-active")) {
-          hideImmediate();
+      // Capture-phase click delegation: Clicking a poster displays preview popup (NOT cursor hover)
+      // Works uniformly across Movies, TV Series, Anime, and Manga
+      document.addEventListener("click", (e) => {
+        // 1. If clicking inside popovers, let inner button onclicks execute
+        if (e.target.closest("#card-hover-popover, #manga-hover-popover")) {
           return;
         }
 
+        // 2. If clicking on .card or .top10-item
         const card = e.target.closest(".card, .top10-item");
-        if (!card) return;
+        if (card) {
+          // Allow watchlist button to trigger without opening popup
+          if (e.target.closest(".card-wl")) return;
 
-        if (card === _activeCard) {
-          if (_hideTimer) {
-            clearTimeout(_hideTimer);
-            _hideTimer = null;
-          }
-          return;
-        }
+          // If this card represents manga / comic / manhwa / manhua / novel
+          const rawMedia = (card.getAttribute("data-card-media") || "").toLowerCase();
+          const cardId = card.getAttribute("data-manga-id") || card.getAttribute("data-card-id");
+          const isManga = rawMedia === "manga" || rawMedia === "manhwa" || rawMedia === "manwha" || rawMedia === "manhua" || rawMedia === "comic" || rawMedia === "novel" || card.classList.contains("manga-card") || Boolean(card.getAttribute("data-manga-id"));
 
-        _activeCard = card;
-        if (_showTimer) clearTimeout(_showTimer);
-        if (_hideTimer) clearTimeout(_hideTimer);
-
-        _showTimer = setTimeout(() => {
-          _showForCard(card);
-        }, SHOW_DELAY);
-      });
-
-      document.addEventListener("mouseout", (e) => {
-        const card = e.target.closest(".card, .top10-item");
-        if (card && card === _activeCard) {
-          const related = e.relatedTarget;
-          if (related && (card.contains(related) || (_popoverEl && _popoverEl.contains(related)))) {
+          if (isManga && window.Manga && typeof Manga.showHoverForCard === "function") {
+            if (window.Manga.isHoverVisible && window.Manga.isHoverVisible() && window.Manga.getActiveHoverCard() === card) {
+              // Second click on active card opens full manga details
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              if (window.Manga && typeof Manga.hideHoverImmediate === "function") {
+                Manga.hideHoverImmediate();
+              }
+              if (cardId && typeof Manga.openDetail === "function") {
+                Manga.openDetail(cardId);
+              }
+              return;
+            }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            hideImmediate();
+            Manga.showHoverForCard(card);
             return;
           }
-          if (_showTimer) {
-            clearTimeout(_showTimer);
-            _showTimer = null;
+
+          // Movie / TV / Anime card
+          if (isVisible() && _activeCard === card) {
+            // Second click on active card opens full cinematic modal
+            return;
           }
-          _startHideTimer();
+
+          // First click: Intercept, show CardPreview popover, and abort immediate navigation
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (window.Manga && typeof Manga.hideHoverImmediate === "function") {
+            Manga.hideHoverImmediate();
+          }
+          _showForCard(card);
+          return;
         }
-      });
+
+        // 3. If clicking on .manga-card or .manga-continue-card
+        const mangaCard = e.target.closest(".manga-card, .manga-continue-card");
+        if (mangaCard && window.Manga && typeof Manga.showHoverForCard === "function") {
+          const mangaId = mangaCard.getAttribute("data-manga-id") || mangaCard.getAttribute("data-card-id");
+          if (window.Manga.isHoverVisible && window.Manga.isHoverVisible() && window.Manga.getActiveHoverCard() === mangaCard) {
+            // Second click on the same card opens full details
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (typeof Manga.hideHoverImmediate === "function") {
+              Manga.hideHoverImmediate();
+            }
+            if (mangaId && typeof Manga.openDetail === "function") {
+              Manga.openDetail(mangaId);
+            }
+            return;
+          }
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          hideImmediate();
+          Manga.showHoverForCard(mangaCard);
+          return;
+        }
+
+        // 4. Clicked outside: Close any open popovers
+        hideImmediate();
+        if (window.Manga && typeof Manga.hideHoverImmediate === "function") {
+          Manga.hideHoverImmediate();
+        }
+      }, true);
 
       // Dismiss on window scroll or Escape key
       window.addEventListener("scroll", () => {
@@ -2469,7 +2552,15 @@ const App = (() => {
       _updateReactionBtns();
     }
 
-    return { init, hideImmediate, registerCardItem };
+    function isVisible() {
+      return Boolean(_popoverEl && _popoverEl.classList.contains("visible") && _popoverEl.style.display !== "none");
+    }
+
+    function getActiveCard() {
+      return _activeCard;
+    }
+
+    return { init, hideImmediate, registerCardItem, isVisible, getActiveCard, showForCard: _showForCard };
   })();
 
   // ── Landscape 16:9 Backdrop Card HTML (Reference: Current & Upcoming TV) ─
@@ -2509,10 +2600,14 @@ const App = (() => {
   function _cardHTML(item) {
     registerCardItem(item);
     const wl = Watchlist.has(item.id, item.media);
-    let badgeText = "MOVIE";
     const mediaLower = (item.media || "").toLowerCase();
+    const isManga = mediaLower === "manga" || mediaLower === "manhwa" || mediaLower === "manwha" || mediaLower === "manhua" || mediaLower === "comic" || mediaLower === "novel" || item.medium === "Novel" || item.type === "novel";
 
-    if (mediaLower === "tv") badgeText = "TV";
+    let badgeText = "MOVIE";
+    if (isManga) {
+      badgeText = (item.type || mediaLower).toUpperCase();
+      if (badgeText === "MANWHA") badgeText = "MANHWA";
+    } else if (mediaLower === "tv") badgeText = "TV";
     else if (mediaLower === "anime") badgeText = "ANIME";
     else if (mediaLower === "donghua") badgeText = "DONGHUA";
     else if (mediaLower === "drama") badgeText = "DRAMA";
@@ -2521,15 +2616,22 @@ const App = (() => {
       badgeText = mediaLower.toUpperCase() || "MOVIE";
     }
 
+    const mediaAttr = isManga ? "manga" : (item.media || "movie");
+    const mangaIdAttr = isManga ? `data-manga-id="${item.id}"` : "";
+    const mangaCardClass = isManga ? " manga-card" : "";
+    const actionBtn = isManga
+      ? `<div class="card-play-btn card-read-btn" aria-hidden="true" title="Read Manga">${_BOOK_SVG}</div>`
+      : `<div class="card-play-btn" aria-hidden="true">${_PLAY_SVG}</div>`;
+
     return `
-      <div class="card" id="card-${item.media}-${item.id}" data-card-media="${item.media || 'movie'}" data-card-id="${item.id}" onclick="App.openItem(${_jsonAttr(item)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.openItem(${_jsonAttr(item)});} " role="button" tabindex="0" aria-label="${_esc(item.title)}" title="${_esc(item.title)}">
+      <div class="card${mangaCardClass}" id="card-${mediaAttr}-${item.id}" data-card-media="${mediaAttr}" data-card-id="${item.id}" ${mangaIdAttr} onclick="App.openItem(${_jsonAttr(item)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.openItem(${_jsonAttr(item)});} " role="button" tabindex="0" aria-label="${_esc(item.title)}" title="${_esc(item.title)}">
         <div class="card-poster">
           <img data-src="${item.poster || ""}" alt="${_esc(item.title)}" class="card-img lazy" loading="lazy" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
           <div class="card-no-img" style="display:${item.poster ? "none" : "flex"}">${_esc((item.title || "?").charAt(0))}</div>
           <div class="card-overlay">
-            <div class="card-play-btn" aria-hidden="true">${_PLAY_SVG}</div>
+            ${actionBtn}
           </div>
-          <span class="card-badge badge-${item.media}">${badgeText}</span>
+          <span class="card-badge badge-${mediaAttr}">${badgeText}</span>
           <button class="card-wl${wl ? " added" : ""}"
             onclick="event.stopPropagation();App.toggleWL(${_jsonAttr(item)})"
             aria-label="${wl ? "Remove from" : "Add to"} watchlist" title="${wl ? "In Watchlist" : "Save to Watchlist"}">
@@ -2809,7 +2911,7 @@ const App = (() => {
       liveContainer.style.display = "flex";
       liveContainer.innerHTML = `
         <div style="padding:14px 20px; font-size:13.5px; color:rgba(255,255,255,0.65); display:flex; align-items:center; justify-content:center; gap:8px;">
-          <div class="loader-spinner-sm" style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.2);border-top-color:#ff2a6d;border-radius:50%;animation:spin 0.6s linear infinite;"></div>
+          <div class="loader-spinner-sm" style="width:14px;height:14px;border:2px solid rgba(255,255,255,0.2);border-top-color:#ffffff;border-radius:50%;animation:spin 0.6s linear infinite;"></div>
           <span>Searching for &ldquo;${_esc(query)}&rdquo;...</span>
         </div>
       `;
@@ -3048,10 +3150,12 @@ const App = (() => {
 
     try {
       if (_searchContext === "global") {
-        // Parallel queries to TMDB and AniList Anime
-        const [tmdbRes, animeRes] = await Promise.allSettled([
+        // Parallel queries to TMDB, AniList Anime, and Manga API
+        const mangaApiBase = window.CONFIG?.API_BASE || window.API_BASE || 'http://127.0.0.1:3000';
+        const [tmdbRes, animeRes, mangaRes] = await Promise.allSettled([
           TMDB.search(query, 1),
-          Anilist.search(query, 1)
+          Anilist.search(query, 1),
+          fetch(`${mangaApiBase}/api/manga/search?q=${encodeURIComponent(query)}&page=1`).then(r => r.json()).catch(() => ({ results: [] }))
         ]);
 
         if (_searchQuery !== activeQueryAtLaunch) return; // Prevent race conditions
@@ -3061,6 +3165,7 @@ const App = (() => {
         const dramas = [];
         const anime = [];
         const donghua = [];
+        const manga = [];
 
         if (tmdbRes.status === "fulfilled") {
           (tmdbRes.value.results || []).forEach(item => {
@@ -3089,6 +3194,36 @@ const App = (() => {
           });
         }
 
+        if (mangaRes.status === "fulfilled" && mangaRes.value) {
+          const rawMangaList = mangaRes.value.results || mangaRes.value.data || (Array.isArray(mangaRes.value) ? mangaRes.value : []);
+          rawMangaList.forEach(m => {
+            const isNovel = m.medium === "Novel" || m.type === "novel" || (m.title && m.title.toLowerCase().includes("(novel)"));
+            if (isNovel) return; // Unillustrated text novels removed per reading availability requirements
+            const rawCover = m.cover || m.poster || (m.coverImage ? (m.coverImage.extraLarge || m.coverImage.large) : "");
+            const proxiedCover = window.Manga && typeof Manga.getProxiedImageUrl === "function"
+              ? Manga.getProxiedImageUrl(rawCover)
+              : (rawCover ? `${mangaApiBase}/api/manga/image?url=${encodeURIComponent(rawCover)}` : "");
+            const mType = (m.type || (m.countryOfOrigin === "KR" ? "MANHWA" : m.countryOfOrigin === "CN" ? "MANHUA" : "MANGA")).toUpperCase();
+            const itm = {
+              id: m.id,
+              title: m.title || m.englishTitle || "Manga",
+              media: "manga",
+              medium: "Comic",
+              poster: proxiedCover,
+              backdrop: proxiedCover,
+              rating: m.rating ? parseFloat(m.rating) : 8.8,
+              year: m.year || "",
+              genres: Array.isArray(m.genres) ? m.genres : ["Manga"],
+              type: mType,
+              status: m.status || "Ongoing"
+            };
+            manga.push(itm);
+            if (window.Manga && typeof Manga.registerMangaItem === "function") {
+              Manga.registerMangaItem(m);
+            }
+          });
+        }
+
         if (matchedPlatformId && typeof STREAMING_PLATFORMS !== "undefined") {
           const platform = STREAMING_PLATFORMS.find(p => p.id === matchedPlatformId);
           if (platform && typeof TMDB.getPlatformTitles === "function") {
@@ -3104,7 +3239,7 @@ const App = (() => {
           }
         }
 
-        _renderGlobalSearchResults(movies, tvshows, dramas, anime, donghua);
+        _renderGlobalSearchResults(movies, tvshows, dramas, anime, donghua, manga);
       } else {
         // Context-aware search
         let results = [];
@@ -3163,6 +3298,41 @@ const App = (() => {
             results = res.results;
           }
           _searchTotal = res.total_pages || 1;
+        } else if (_searchContext === "manga") {
+          const mangaApiBase = window.CONFIG?.API_BASE || window.API_BASE || 'http://127.0.0.1:3000';
+          try {
+            const mData = await fetch(`${mangaApiBase}/api/manga/search?q=${encodeURIComponent(query)}&page=1`).then(r => r.json());
+            const rawMangaList = mData.results || mData.data || (Array.isArray(mData) ? mData : []);
+            results = rawMangaList
+              .filter(m => m.medium !== "Novel" && m.type !== "novel" && !(m.title && m.title.toLowerCase().includes("(novel)")))
+              .map(m => {
+                const rawCover = m.cover || m.poster || (m.coverImage ? (m.coverImage.extraLarge || m.coverImage.large) : "");
+                const proxiedCover = window.Manga && typeof Manga.getProxiedImageUrl === "function"
+                  ? Manga.getProxiedImageUrl(rawCover)
+                  : (rawCover ? `${mangaApiBase}/api/manga/image?url=${encodeURIComponent(rawCover)}` : "");
+                const mType = (m.type || (m.countryOfOrigin === "KR" ? "MANHWA" : m.countryOfOrigin === "CN" ? "MANHUA" : "MANGA")).toUpperCase();
+                const itm = {
+                  id: m.id,
+                  title: m.title || m.englishTitle || "Manga",
+                  media: "manga",
+                  medium: "Comic",
+                  poster: proxiedCover,
+                  backdrop: proxiedCover,
+                  rating: m.rating ? parseFloat(m.rating) : 8.8,
+                  year: m.year || "",
+                  genres: Array.isArray(m.genres) ? m.genres : ["Manga"],
+                  type: mType,
+                  status: m.status || "Ongoing"
+                };
+                if (window.Manga && typeof Manga.registerMangaItem === "function") {
+                  Manga.registerMangaItem(m);
+                }
+                return itm;
+              });
+            _searchTotal = mData.totalPages || 1;
+          } catch (_) {
+            results = [];
+          }
         } else {
           const res = await TMDB.search(query, 1);
           results = res.results || [];
@@ -3196,7 +3366,8 @@ const App = (() => {
       { id: "tv", label: "TV Series" },
       { id: "drama", label: "Dramas" },
       { id: "anime", label: "Anime" },
-      { id: "donghua", label: "Donghua" }
+      { id: "donghua", label: "Donghua" },
+      { id: "manga", label: "Manga & Comics" }
     ];
 
     let filtersHTML = `
@@ -3244,6 +3415,23 @@ const App = (() => {
           ${Object.keys(_searchFilters).length ? `<button class="filter-btn-clear" onclick="App.clearFilters()">Reset Filters</button>` : ""}
         </div>
       `;
+    } else if (_searchContext === "manga") {
+      filtersHTML += `
+        <div style="display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap;">
+          <select class="filter-dropdown" onchange="App.setFilter('status', this.value)">
+            <option value="">All Status</option>
+            <option value="Ongoing" ${_searchFilters.status === "Ongoing" ? "selected" : ""}>Ongoing</option>
+            <option value="Completed" ${_searchFilters.status === "Completed" ? "selected" : ""}>Completed</option>
+          </select>
+          <select class="filter-dropdown" onchange="App.setFilter('type', this.value)">
+            <option value="">All Types</option>
+            <option value="MANGA" ${_searchFilters.type === "MANGA" ? "selected" : ""}>Manga (JP)</option>
+            <option value="MANHWA" ${_searchFilters.type === "MANHWA" ? "selected" : ""}>Manhwa (KR)</option>
+            <option value="MANHUA" ${_searchFilters.type === "MANHUA" ? "selected" : ""}>Manhua (CN)</option>
+          </select>
+          ${Object.keys(_searchFilters).length ? `<button class="filter-btn-clear" onclick="App.clearFilters()">Reset Filters</button>` : ""}
+        </div>
+      `;
     }
 
     wrap.innerHTML = filtersHTML;
@@ -3269,6 +3457,9 @@ const App = (() => {
       if (_searchFilters.status && item.status !== _searchFilters.status) {
         return false;
       }
+      if (_searchFilters.type && item.type !== _searchFilters.type) {
+        return false;
+      }
       if (_searchFilters.year && item.year !== _searchFilters.year) {
         return false;
       }
@@ -3279,7 +3470,7 @@ const App = (() => {
     });
   }
 
-  function _renderGlobalSearchResults(movies, tvshows, dramas, anime, donghua) {
+  function _renderGlobalSearchResults(movies, tvshows, dramas, anime, donghua, manga = []) {
     const grid = document.getElementById("search-grid");
     if (!grid) return;
 
@@ -3294,7 +3485,8 @@ const App = (() => {
       { label: "TV Shows & Series", list: tvshows, type: "tv" },
       { label: "Dramas & Asian Series", list: dramas, type: "drama" },
       { label: "Anime", list: anime, type: "anime" },
-      { label: "Donghua", list: donghua, type: "donghua" }
+      { label: "Donghua", list: donghua, type: "donghua" },
+      { label: "Manga & Comics", list: manga, type: "manga" }
     ];
 
     let hasAny = false;
@@ -3895,6 +4087,20 @@ const App = (() => {
       if (window.Player && typeof Player.exitBigWatch === "function") {
         Player.exitBigWatch(true);
       }
+      if (!path.startsWith("/read/")) {
+        const mangaReader = document.getElementById("manga-reader-modal");
+        if (mangaReader && (mangaReader.style.display !== "none" || mangaReader.style.visibility !== "hidden")) {
+          mangaReader.style.display = "none";
+          mangaReader.style.visibility = "hidden";
+          if (window.Manga && typeof Manga.closeReader === "function") Manga.closeReader(false);
+        }
+        const mangaDetail = document.getElementById("manga-detail-modal");
+        if (mangaDetail && mangaDetail.style.display !== "none") {
+          mangaDetail.style.display = "none";
+          mangaDetail.style.visibility = "hidden";
+          if (window.Manga && typeof Manga.closeDetail === "function") Manga.closeDetail();
+        }
+      }
       document.body.classList.remove("has-modal-open", "big-player-active");
       if (topHdr) {
         topHdr.classList.remove("header-hidden-detail", "hidden");
@@ -3989,8 +4195,41 @@ const App = (() => {
       return true;
     }
 
-    // Deprecate manga / reader / torrent routes cleanly to home
-    if (path.startsWith("/manga") || path.startsWith("/manhwa") || path.startsWith("/manhua") || path.startsWith("/read") || path.startsWith("/torrent")) {
+    // Manga routes: #/manga, #/manga/trending, #/manga/:id, #/read/:mangaId/:chapterId
+    if (path === "/manga" || path === "/manga/") {
+      _showPage("manga", true);
+      if (window.Manga && typeof Manga.exitShelfView === "function") {
+        Manga.exitShelfView(true);
+      }
+      return true;
+    }
+    const mangaShelfMatch = path.match(/^\/manga\/(trending|popular|latest|top-rated|updated|popularity|score)$/);
+    if (mangaShelfMatch) {
+      _showPage("manga", true);
+      if (window.Manga && typeof Manga.viewAllShelf === "function") {
+        Manga.viewAllShelf(mangaShelfMatch[1], true);
+      }
+      return true;
+    }
+    const mangaDetailMatch = path.match(/^\/manga\/([a-zA-Z0-9_-]+)$/);
+    if (mangaDetailMatch) {
+      _showPage("manga", true);
+      if (window.Manga && typeof Manga.openDetail === "function") {
+        Manga.openDetail(mangaDetailMatch[1]);
+      }
+      return true;
+    }
+    const mangaReadMatch = path.match(/^\/read\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)$/);
+    if (mangaReadMatch) {
+      _showPage("manga", true);
+      if (window.Manga && typeof Manga.openReader === "function") {
+        Manga.openReader(mangaReadMatch[1], mangaReadMatch[2]);
+      }
+      return true;
+    }
+
+    // Deprecate torrent routes cleanly to home
+    if (path.startsWith("/torrent")) {
       window.location.hash = "#/";
       _showPage("home", true);
       return true;
@@ -4145,6 +4384,25 @@ const App = (() => {
       if (typeof _closeAnimeDetail === "function") _closeAnimeDetail(true);
     }
 
+    // Cleanly close manga reader & detail modal if navigating away or switching pages
+    if (page !== "manga" || !skipHashPush) {
+      if (document.fullscreenElement) {
+        try { document.exitFullscreen().catch(() => {}); } catch (e) {}
+      }
+      const mangaReader = document.getElementById("manga-reader-modal");
+      if (mangaReader && (page !== "manga" || !skipHashPush)) {
+        mangaReader.style.display = "none";
+        mangaReader.style.visibility = "hidden";
+        if (window.Manga && typeof Manga.closeReader === "function") Manga.closeReader(false);
+      }
+      const mangaDetail = document.getElementById("manga-detail-modal");
+      if (mangaDetail && (page !== "manga" || !skipHashPush)) {
+        mangaDetail.style.display = "none";
+        mangaDetail.style.visibility = "hidden";
+        if (window.Manga && typeof Manga.closeDetail === "function") Manga.closeDetail();
+      }
+    }
+
     const topHeader = document.getElementById("top-header");
     const sidebar = document.getElementById("desktop-sidebar");
 
@@ -4165,7 +4423,7 @@ const App = (() => {
     }
 
     const pages = [
-      "home", "anime", "livetv", "extensions", "search", "browse", "watchlist",
+      "home", "anime", "manga", "livetv", "extensions", "search", "browse", "watchlist",
       "history-page", "continue-page", "settings-page", "profile", "404"
     ];
 
@@ -4185,6 +4443,7 @@ const App = (() => {
     const titleMap = {
       home: "CineJoy — Cinema & Live TV",
       anime: "Anime & Donghua — CineJoy",
+      manga: "Manga & Comics — CineJoy",
       livetv: "Live TV & Sports — CineJoy",
       search: "Search — CineJoy",
       browse: "Browse — CineJoy",
@@ -4210,6 +4469,10 @@ const App = (() => {
       _resumeAllRowAutoScroll();
       document.getElementById("dest-btn-general")?.classList.add("active");
       document.getElementById("dest-btn-anime")?.classList.remove("active");
+      if (_heroItems && _heroItems[_heroIdx]) {
+        const item = _heroItems[_heroIdx];
+        _updateAmbientBleed(item.backdrop || item.poster_lg || item.poster || "");
+      }
     } else if (page === "anime") {
       HeroTrailerController.resume("anime");
       HeroTrailerController.pause("general");
@@ -4219,6 +4482,16 @@ const App = (() => {
       _resumeAllRowAutoScroll();
       document.getElementById("anime-dest-btn-general")?.classList.remove("active");
       document.getElementById("anime-dest-btn-anime")?.classList.add("active");
+      if (_animeHeroItems && _animeHeroItems[_animeHeroIdx]) {
+        const item = _animeHeroItems[_animeHeroIdx];
+        _updateAmbientBleed(item.backdrop || item.poster_lg || item.poster || "");
+      }
+    } else if (page === "manga") {
+      HeroTrailerController.pauseAll();
+      _pauseAllRowAutoScroll();
+      if (window.Manga && typeof Manga.loadPage === "function") {
+        Manga.loadPage();
+      }
     } else if (page === "livetv") {
       HeroTrailerController.pauseAll();
       _pauseAllRowAutoScroll();
@@ -4325,8 +4598,15 @@ const App = (() => {
     const title = item.title || item.name || "Title";
     showActionLoader(`Loading ${title}...`);
 
-    const media = item.media || item.type || "";
-    if (media === "anime" || media === "donghua") {
+    const media = (item.media || item.type || "").toLowerCase();
+    const isManga = media === "manga" || media === "manhwa" || media === "manwha" || media === "manhua" || media === "comic" || media === "novel" || item.medium === "Novel";
+    if (isManga) {
+      if (window.Manga && typeof window.Manga.openDetail === "function") {
+        window.Manga.openDetail(item.id);
+      }
+      setTimeout(hideActionLoader, 300);
+      return;
+    } else if (media === "anime" || media === "donghua") {
       _openAnimeDetail(item).finally(() => {
         setTimeout(hideActionLoader, 300);
       });
@@ -5245,12 +5525,12 @@ const App = (() => {
     const drawerLinksContainer = document.getElementById("drawer-links");
     if (drawerLinksContainer) {
       let drawerHTML = `
-        <button class="drawer-link drawer-search-shortcut" onclick="App.toggleMobileDrawer(); App.toggleMobileSearch(true);" style="background: rgba(255, 42, 109, 0.12); border: 1px solid rgba(255, 42, 109, 0.28); color: #fff; margin-bottom: 8px; font-weight: 600;">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--primary);"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+        <button class="drawer-link drawer-search-shortcut" onclick="App.toggleMobileDrawer(); App.toggleMobileSearch(true);" style="background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); color: #fff; margin-bottom: 8px; font-weight: 600;">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" style="color: rgba(255, 255, 255, 0.9);"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
           <span>Search Everything</span>
         </button>
         <button class="drawer-link drawer-profile-shortcut" onclick="App.toggleMobileDrawer(); App.showPage('profile');" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); color: #fff; margin-bottom: 12px; font-weight: 600;">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" style="color: #ff3b65;"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" style="color: rgba(255, 255, 255, 0.85);"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <span>My Profile &amp; Preferences</span>
         </button>
       `;
@@ -5333,6 +5613,9 @@ const App = (() => {
     } else if (page === "anime") {
       document.getElementById("nav-link-anime")?.classList.add("active");
       document.getElementById("mob-nav-anime")?.classList.add("active");
+    } else if (page === "manga") {
+      document.getElementById("nav-link-manga")?.classList.add("active");
+      document.getElementById("mob-nav-manga")?.classList.add("active");
     } else if (page === "livetv") {
       document.getElementById("nav-link-livetv")?.classList.add("active");
       document.getElementById("mob-nav-livetv")?.classList.add("active");
@@ -5369,6 +5652,8 @@ const App = (() => {
         } else if (navId === "anime" && rowId !== "donghua") {
           link.classList.add("active");
         }
+      } else if (page === "manga" && navId === "manga") {
+        link.classList.add("active");
       } else if (page === "watchlist" && navId === "watchlist") {
         link.classList.add("active");
       } else if (page === "history-page" && navId === "history") {
@@ -5407,6 +5692,8 @@ const App = (() => {
         } else if (navId === "anime" && rowId !== "donghua") {
           link.classList.add("active");
         }
+      } else if (page === "manga" && navId === "manga") {
+        link.classList.add("active");
       } else if (page === "watchlist" && navId === "watchlist") {
         link.classList.add("active");
       } else if (page === "history-page" && navId === "history") {
@@ -6462,10 +6749,14 @@ const App = (() => {
     const audioBadge = `<span class="badge" style="background:linear-gradient(135deg, #00f2fe 0%, #0284c7 100%); color:#04121a; font-size:11px; margin-left:8px; font-weight:700; border:1px solid rgba(255,255,255,0.25);">AUDIO: ${activeAudioLabel}</span>`;
     const serverBadge = `<span class="badge" style="background:linear-gradient(135deg, #7c3aed 0%, #a855f7 100%); color:#fff; font-size:11px; margin-left:8px; font-weight:700; border:1px solid rgba(255,255,255,0.25);">SERVER: ${_serverLabel(_activeProvider)}</span>`;
 
-    // 3. Direct Source Quality Buttons (if non-embed and multiple qualities exist)
+    // 3. Direct Source Quality Buttons (if non-embed and multiple real qualities exist)
     let qualityButtons = "";
-    if (!isEmbed && sources.length > 1) {
-      qualityButtons = sources.map((src, index) => {
+    const distinctQualities = sources.filter(s => {
+      const q = (s.quality || "").toLowerCase().trim();
+      return q && q !== "sub" && q !== "dub" && q !== "hsub" && q !== "default";
+    });
+    if (!isEmbed && distinctQualities.length > 1) {
+      qualityButtons = distinctQualities.map((src, index) => {
         let isDefaultActive = false;
         if (activeSource) {
           isDefaultActive = src.url === activeSource.url;
@@ -8062,6 +8353,8 @@ const App = (() => {
     // Anime Hero & Home Section Controls
     _loadAnimeHero,
     _renderAnimeHero,
+    _renderHero,
+    updateAmbientBleed: _updateAmbientBleed,
     goAnimeHero,
     prevAnimeHero,
     nextAnimeHero,
@@ -8125,7 +8418,18 @@ const App = (() => {
     renderEmptyState,
     setAnimeAudioMode,
     stopAllHeroRotations: _stopAllHeroRotations,
-    resumeHeroRotations: _resumeHeroRotations
+    resumeHeroRotations: _resumeHeroRotations,
+
+    // Card Registry and Previews
+    getCardItem,
+    registerCardItem,
+
+    // Manga and Comics Section
+    Manga: window.Manga,
+    MangaHistory: window.MangaHistory,
+    openMangaDetail: (id) => window.Manga?.openDetail(id),
+    openMangaReader: (mId, cId, p) => window.Manga?.openReader(mId, cId, p),
+    viewAllMangaShelf: (sortKey) => window.Manga?.viewAllShelf(sortKey)
   };
 })();
 
