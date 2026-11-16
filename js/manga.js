@@ -519,7 +519,7 @@ const Manga = (() => {
     const isNovel = item.medium === "Novel" || item.type === "novel" || (item.title || "").toLowerCase().includes("(novel)");
 
     return `
-      <div class="manga-card ${isShelf ? 'shelf-card' : ''}" data-manga-id="${item.id}" data-manga-title="${_escapeHtml(title)}" onclick="Manga.openDetail('${item.id}')" tabindex="0" role="button" aria-label="${_escapeHtml(title)}" title="${_escapeHtml(title)}">
+      <div class="manga-card ${isShelf ? 'shelf-card' : ''}" data-manga-id="${item.id}" data-manga-title="${_escapeHtml(title)}" onclick="Manga.openDetail('${item.id}', '${_escapeHtml(title).replace(/'/g, "\\'")}', '${encodeURIComponent(rawCover || '')}')" tabindex="0" role="button" aria-label="${_escapeHtml(title)}" title="${_escapeHtml(title)}">
         <div class="manga-card-poster-wrap">
           <img src="${cover}" data-fallback-url="${rawCover || ''}" alt="${_escapeHtml(title)}" class="manga-card-poster" loading="lazy" referrerpolicy="no-referrer" onerror="if(this.dataset.fallbackUrl && this.src !== this.dataset.fallbackUrl){ this.src = this.dataset.fallbackUrl; } else { this.onerror=null; this.src=Manga.DEFAULT_POSTER || 'assets/placeholder.svg'; }" />
           <div class="manga-card-gradient-overlay"></div>
@@ -957,9 +957,11 @@ const Manga = (() => {
     const item = _activeHoverItem;
     const card = _activeHoverCard;
     const mangaId = (item && item.id) || (card && (card.getAttribute("data-manga-id") || card.getAttribute("data-card-id")));
+    const title = (item && (item.title || item.englishTitle || item.name)) || (card && card.getAttribute("data-manga-title")) || "";
+    const cover = (item && (item.cover || item.poster)) || "";
     _hideHoverImmediate();
     if (mangaId) {
-      openDetail(mangaId);
+      openDetail(mangaId, title, cover);
     }
   }
 
@@ -1291,7 +1293,7 @@ const Manga = (() => {
   }
 
   // ── Manga Detail Modal ──────────────────────────────────────────────────────
-  async function openDetail(id) {
+  async function openDetail(id, titleFallback, coverFallback) {
     if (!id) return;
     init();
     _currentMangaId = String(id);
@@ -1302,6 +1304,13 @@ const Manga = (() => {
     modal.style.visibility = "visible";
     modal.style.opacity = "1";
     document.body.classList.add("has-modal-open");
+
+    // Look up cached registry item if fallback is not provided
+    if (!titleFallback && _mangaRegistry.has(String(id))) {
+      const reg = _mangaRegistry.get(String(id));
+      titleFallback = reg?.title || reg?.englishTitle || reg?.name || "";
+      if (!coverFallback) coverFallback = reg?.cover || reg?.poster || "";
+    }
 
     const bodyEl = document.getElementById("manga-detail-body");
     if (bodyEl) {
@@ -1314,7 +1323,30 @@ const Manga = (() => {
     }
 
     try {
-      const data = await _apiFetch(`/api/manga/details/${id}`);
+      let endpoint = `/api/manga/details/${encodeURIComponent(id)}`;
+      const qp = [];
+      if (titleFallback && titleFallback.trim()) {
+        qp.push(`title=${encodeURIComponent(titleFallback.trim())}`);
+      }
+      if (coverFallback && coverFallback.trim()) {
+        qp.push(`cover=${encodeURIComponent(coverFallback.trim())}`);
+      }
+      if (qp.length) {
+        endpoint += `?${qp.join("&")}`;
+      }
+      let data = await _apiFetch(endpoint);
+
+      // If primary lookup returned 0 chapters, try auto-healing by querying chapters with title
+      if ((!data.chapters || data.chapters.length === 0) && (titleFallback || data.title)) {
+        try {
+          const searchTitle = titleFallback || data.title;
+          const chRes = await _apiFetch(`/api/manga/chapters/${encodeURIComponent(id)}?title=${encodeURIComponent(searchTitle)}`);
+          if (chRes && Array.isArray(chRes.chapters) && chRes.chapters.length > 0) {
+            data.chapters = chRes.chapters;
+            data.totalChapters = chRes.chapters.length;
+          }
+        } catch (_) {}
+      }
 
       // If requested title is an unillustrated text novel, automatically bridge to readable comic adaptation
       const isNovel = data.medium === "Novel" || data.type === "novel" || (data.title || "").toLowerCase().includes("(novel)");
@@ -1322,7 +1354,7 @@ const Manga = (() => {
         const comicRel = (data.relations || []).find(r => r.medium === "Comic" || r.typeFormat === "Manwha" || r.typeFormat === "Manga" || r.typeFormat === "Manhua");
         if (comicRel && comicRel.id && String(comicRel.id) !== String(id)) {
           showToast(`Opening illustrated ${comicRel.typeFormat || 'comic'} adaptation: ${comicRel.title}`, "info");
-          return openDetail(comicRel.id);
+          return openDetail(comicRel.id, comicRel.title, comicRel.poster);
         } else {
           showToast("No reading availability for this novel", "info");
           closeDetail();
