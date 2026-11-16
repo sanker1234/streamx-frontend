@@ -236,6 +236,7 @@ const Manga = (() => {
       toast.classList.remove("visible");
     }, 3200);
   }
+  const _showReaderToast = showToast;
 
   // ── Initialization ──────────────────────────────────────────────────────────
   function init() {
@@ -2785,7 +2786,7 @@ const Manga = (() => {
     const curIdx = modes.indexOf(_readerMode || "webtoon");
     const nextMode = modes[(curIdx + 1) % modes.length];
     setReaderMode(nextMode);
-    _showReaderToast(`Reading Mode: ${labels[nextMode]}`);
+    showToast(`Reading Mode: ${labels[nextMode]}`);
   }
 
   // ── Brightness & Contrast Controls ──────────────────────────────────────────
@@ -3040,6 +3041,8 @@ const Manga = (() => {
     closeReader,
     backToDetails,
     cycleReaderMode,
+    showToast,
+    showReaderToast: showToast,
     showHoverForCard: _showHoverForCard,
     hideHoverImmediate: _hideHoverImmediate,
     isHoverVisible,
