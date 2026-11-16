@@ -4219,11 +4219,25 @@ const App = (() => {
       }
       return true;
     }
-    const mangaReadMatch = path.match(/^\/read\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)$/);
-    if (mangaReadMatch) {
+    if (path.startsWith("/read/")) {
       _showPage("manga", true);
-      if (window.Manga && typeof Manga.openReader === "function") {
-        Manga.openReader(mangaReadMatch[1], mangaReadMatch[2]);
+      const rest = path.replace(/^\/read\//, "");
+      let mangaId = "", chapterId = "";
+      const mpMatch = rest.match(/^(.*?)\/(\d+-\d+\/.*)$/);
+      if (mpMatch) {
+        mangaId = mpMatch[1];
+        chapterId = mpMatch[2];
+      } else {
+        const parts = rest.split("/");
+        if (parts.length >= 2) {
+          mangaId = parts[0];
+          chapterId = parts.slice(1).join("/");
+        } else {
+          chapterId = rest;
+        }
+      }
+      if (window.Manga && typeof Manga.openReader === "function" && chapterId) {
+        Manga.openReader(mangaId, chapterId);
       }
       return true;
     }

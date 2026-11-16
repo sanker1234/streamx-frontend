@@ -131,7 +131,7 @@ const Manga = (() => {
         }
         // Handle 404 gracefully without throwing hard exceptions for reader/details endpoints
         if (res.status === 404) {
-          if (endpoint.includes("/api/manga/read/") || endpoint.includes("/api/manga/pages/")) {
+          if (endpoint.includes("/api/manga/pages/")) {
             return { success: true, pages: [], chapterId: endpoint.split("/").pop(), total: 0 };
           }
           if (endpoint.includes("/api/manga/details/")) {
@@ -1918,10 +1918,21 @@ const Manga = (() => {
 
       let data;
       try {
-        data = await _apiFetch(`/api/manga/read/${mangaId}/${chapterId}`);
-      } catch (readErr) {
-        console.warn(`[Manga] Read endpoint /api/manga/read/${mangaId}/${chapterId} failed, falling back to /pages:`, readErr.message);
-        data = await _apiFetch(`/api/manga/pages/${chapterId}?mangaId=${encodeURIComponent(mangaId)}`);
+        data = await _apiFetch(`/api/manga/pages?chapterId=${encodeURIComponent(chapterId)}&mangaId=${encodeURIComponent(mangaId || "")}`);
+      } catch (pagesErr) {
+        try {
+          data = await _apiFetch(`/api/manga/read/${encodeURIComponent(mangaId)}/${encodeURIComponent(chapterId)}`);
+        } catch (_) {
+          try {
+            data = await _apiFetch(`/api/manga/pages/${encodeURIComponent(chapterId)}?mangaId=${encodeURIComponent(mangaId)}`);
+          } catch (_) {}
+        }
+      }
+      if ((!data || !data.pages || data.pages.length === 0) && chapterId.includes("~")) {
+        try {
+          const slashChId = chapterId.replace(/~/g, "/");
+          data = await _apiFetch(`/api/manga/pages?chapterId=${encodeURIComponent(slashChId)}&mangaId=${encodeURIComponent(mangaId || "")}`);
+        } catch (_) {}
       }
       _currentPages = data?.pages || [];
       if (!_currentPages.length) {
