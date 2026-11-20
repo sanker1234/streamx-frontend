@@ -4211,11 +4211,11 @@ const App = (() => {
       }
       return true;
     }
-    const mangaDetailMatch = path.match(/^\/manga\/([a-zA-Z0-9_-]+)$/);
-    if (mangaDetailMatch) {
+    if (path.startsWith("/manga/")) {
       _showPage("manga", true);
-      if (window.Manga && typeof Manga.openDetail === "function") {
-        Manga.openDetail(mangaDetailMatch[1]);
+      const detailId = path.replace(/^\/manga\//, "").trim();
+      if (window.Manga && typeof Manga.openDetail === "function" && detailId) {
+        Manga.openDetail(detailId);
       }
       return true;
     }

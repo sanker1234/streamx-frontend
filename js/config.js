@@ -999,21 +999,15 @@ async function _probeLocalBackendAsync() {
 }
 
 function handleBackendFailover(failedUrl) {
-  const isLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
+  const isLocal = _isLocalOrLanHost(window.location.hostname);
   if (isLocal) {
     const localUrl = `http://${window.location.hostname || "127.0.0.1"}:3000`;
     _verifiedBackendUrl = localUrl;
     return localUrl;
   }
-  if (failedUrl && failedUrl.includes("127.0.0.1:3000")) {
-    console.warn("[Backend Failover] Local backend unreachable, switching to production cloud backend:", PROD_STREAMX_BACKEND);
-    _verifiedBackendUrl = PROD_STREAMX_BACKEND;
-    return PROD_STREAMX_BACKEND;
-  } else if (failedUrl && failedUrl.includes("onrender.com")) {
-    console.warn("[Backend Failover] Production backend error, trying local backend:", LOCAL_STREAMX_BACKEND);
-    _verifiedBackendUrl = LOCAL_STREAMX_BACKEND;
-    return LOCAL_STREAMX_BACKEND;
-  }
+  // On public remote origins (e.g. Cloudflare Pages https://9cinejoy.pages.dev),
+  // NEVER fail over to 127.0.0.1:3000 (mixed content blocked & unreachable port).
+  _verifiedBackendUrl = PROD_STREAMX_BACKEND;
   return PROD_STREAMX_BACKEND;
 }
 

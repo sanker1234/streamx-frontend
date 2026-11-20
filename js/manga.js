@@ -121,21 +121,23 @@ const Manga = (() => {
     try {
       const res = await fetch(url, { headers: { "Accept": "application/json" } });
       if (!res.ok) {
-        if (typeof handleBackendFailover === "function" && base.includes("onrender.com")) {
+        // Handle 404 gracefully without throwing hard exceptions or triggering backend failover
+        if (res.status === 404) {
+          if (endpoint.includes("/api/manga/pages") || endpoint.includes("/api/manga/read")) {
+            return { success: true, pages: [], chapterId: endpoint.split("/").pop().split("?")[0], total: 0 };
+          }
+          if (endpoint.includes("/api/manga/details")) {
+            return { success: true, id: endpoint.split("/").pop().split("?")[0], title: "Manga", chapters: [] };
+          }
+        }
+
+        // Only server errors (5xx) trigger failover to alternate backend
+        if (res.status >= 500 && typeof handleBackendFailover === "function" && base.includes("onrender.com")) {
           const failoverBase = handleBackendFailover(base);
           if (failoverBase && failoverBase !== base) {
             const failoverUrl = `${failoverBase}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
             const failoverRes = await fetch(failoverUrl, { headers: { "Accept": "application/json" } });
             if (failoverRes.ok) return failoverRes.json();
-          }
-        }
-        // Handle 404 gracefully without throwing hard exceptions for reader/details endpoints
-        if (res.status === 404) {
-          if (endpoint.includes("/api/manga/pages/")) {
-            return { success: true, pages: [], chapterId: endpoint.split("/").pop(), total: 0 };
-          }
-          if (endpoint.includes("/api/manga/details/")) {
-            return { success: true, id: endpoint.split("/").pop(), title: "Manga", chapters: [] };
           }
         }
         throw new Error(`API error ${res.status}: ${res.statusText}`);
@@ -146,16 +148,18 @@ const Manga = (() => {
         const failoverBase = handleBackendFailover(base);
         if (failoverBase && failoverBase !== base) {
           const failoverUrl = `${failoverBase}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
-          const failoverRes = await fetch(failoverUrl, { headers: { "Accept": "application/json" } });
-          if (failoverRes.ok) return failoverRes.json();
+          try {
+            const failoverRes = await fetch(failoverUrl, { headers: { "Accept": "application/json" } });
+            if (failoverRes.ok) return failoverRes.json();
+          } catch (_) {}
         }
       }
-      // If endpoint is read/pages/details, return clean fallback instead of throwing 404
-      if (endpoint.includes("/api/manga/read/") || endpoint.includes("/api/manga/pages/")) {
-        return { success: true, pages: [], chapterId: endpoint.split("/").pop(), total: 0 };
+      // If endpoint is read/pages/details, return clean fallback instead of throwing hard error
+      if (endpoint.includes("/api/manga/read") || endpoint.includes("/api/manga/pages")) {
+        return { success: true, pages: [], chapterId: endpoint.split("/").pop().split("?")[0], total: 0 };
       }
-      if (endpoint.includes("/api/manga/details/")) {
-        return { success: true, id: endpoint.split("/").pop(), title: "Manga", chapters: [] };
+      if (endpoint.includes("/api/manga/details")) {
+        return { success: true, id: endpoint.split("/").pop().split("?")[0], title: "Manga", chapters: [] };
       }
       throw err;
     }
@@ -1932,6 +1936,12 @@ const Manga = (() => {
         try {
           const slashChId = chapterId.replace(/~/g, "/");
           data = await _apiFetch(`/api/manga/pages?chapterId=${encodeURIComponent(slashChId)}&mangaId=${encodeURIComponent(mangaId || "")}`);
+        } catch (_) {}
+      }
+      if ((!data || !data.pages || data.pages.length === 0) && chapterId.includes("/")) {
+        try {
+          const tildeChId = chapterId.replace(/\//g, "~");
+          data = await _apiFetch(`/api/manga/pages?chapterId=${encodeURIComponent(tildeChId)}&mangaId=${encodeURIComponent(mangaId || "")}`);
         } catch (_) {}
       }
       _currentPages = data?.pages || [];
