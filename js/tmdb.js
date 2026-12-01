@@ -5,9 +5,20 @@
  */
 
 const TMDB = (() => {
-  // Simple in-memory cache: endpoint → { data, ts }
+  // Bounded in-memory LRU cache + in-flight request deduplication
   const _cache = new Map();
+  const _inFlight = new Map();
   const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+  const MAX_CACHE_ENTRIES = 160;
+
+  function _cacheSet(key, data) {
+    if (_cache.has(key)) _cache.delete(key);
+    _cache.set(key, { data, ts: Date.now() });
+    if (_cache.size > MAX_CACHE_ENTRIES) {
+      const oldestKey = _cache.keys().next().value;
+      if (oldestKey !== undefined) _cache.delete(oldestKey);
+    }
+  }
 
   // ── Core fetch ────────────────────────────────────────────────────────
   function _getApiBase() {
@@ -15,7 +26,7 @@ const TMDB = (() => {
     return `${base}/api`;
   }
 
-  async function _fetch(endpoint, params = {}) {
+  async function _fetch(endpoint, params = {}, opts = {}) {
     const primaryBase = _getApiBase();
     const url = new URL(`${primaryBase}${endpoint}`);
 
@@ -31,47 +42,77 @@ const TMDB = (() => {
     const cached = _cache.get(cacheKey);
 
     if (cached && Date.now() - cached.ts < CACHE_TTL) {
+      _cache.delete(cacheKey);
+      _cache.set(cacheKey, cached);
       return cached.data;
     }
 
-    // Attempt 1: Fetch with 7s timeout
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 7000);
-      const res = await fetch(url, { signal: ctrl.signal });
-      clearTimeout(t);
+    const externalSignal = opts && opts.signal ? opts.signal : null;
+    if (!externalSignal && _inFlight.has(cacheKey)) {
+      return _inFlight.get(cacheKey);
+    }
 
-      if (res.ok) {
-        const data = await res.json();
-        _cache.set(cacheKey, { data, ts: Date.now() });
-        return data;
-      }
-      throw new Error(`Backend HTTP ${res.status}`);
-    } catch (err) {
-      console.warn(`[TMDB] Primary fetch to ${url.pathname} failed (${err.message}). Trying failover...`);
-
-      // Attempt 2: Failover to alternate backend if available
-      const altBase = window.handleBackendFailover ? window.handleBackendFailover(primaryBase) : null;
-      if (altBase && `${altBase}/api` !== primaryBase) {
+    const runner = (async () => {
+      // Attempt 1: Fetch with 7s timeout (+ optional caller AbortSignal)
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 7000);
+        const onAbort = () => ctrl.abort();
+        if (externalSignal) {
+          if (externalSignal.aborted) ctrl.abort();
+          else externalSignal.addEventListener("abort", onAbort, { once: true });
+        }
         try {
-          const altUrl = new URL(`${altBase}/api${endpoint}`);
-          url.searchParams.forEach((v, k) => altUrl.searchParams.set(k, v));
-          const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 7000);
-          const res = await fetch(altUrl, { signal: ctrl.signal });
-          clearTimeout(t);
+          const res = await fetch(url, { signal: ctrl.signal });
           if (res.ok) {
             const data = await res.json();
-            _cache.set(cacheKey, { data, ts: Date.now() });
+            _cacheSet(cacheKey, data);
             return data;
           }
-        } catch (altErr) {
-          console.warn("[TMDB] Failover backend also failed:", altErr.message);
+          throw new Error(`Backend HTTP ${res.status}`);
+        } finally {
+          clearTimeout(t);
+          if (externalSignal) externalSignal.removeEventListener("abort", onAbort);
         }
-      }
+      } catch (err) {
+        if (err && err.name === "AbortError" && externalSignal?.aborted) {
+          throw err;
+        }
+        console.warn(`[TMDB] Primary fetch to ${url.pathname} failed (${err.message}). Trying failover...`);
 
-      throw err;
+        // Attempt 2: Failover to alternate backend if available
+        const altBase = window.handleBackendFailover ? window.handleBackendFailover(primaryBase) : null;
+        if (altBase && `${altBase}/api` !== primaryBase) {
+          try {
+            const altUrl = new URL(`${altBase}/api${endpoint}`);
+            url.searchParams.forEach((v, k) => altUrl.searchParams.set(k, v));
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 7000);
+            const res = await fetch(altUrl, { signal: ctrl.signal });
+            clearTimeout(t);
+            if (res.ok) {
+              const data = await res.json();
+              _cacheSet(cacheKey, data);
+              return data;
+            }
+          } catch (altErr) {
+            console.warn("[TMDB] Failover backend also failed:", altErr.message);
+          }
+        }
+
+        throw err;
+      }
+    })();
+
+    if (!externalSignal) {
+      _inFlight.set(cacheKey, runner);
+      try {
+        return await runner;
+      } finally {
+        _inFlight.delete(cacheKey);
+      }
     }
+    return runner;
   }
 
   // ── Image helpers ─────────────────────────────────────────────────────
@@ -101,6 +142,7 @@ const TMDB = (() => {
       poster      : posterUrl(item.poster_path),
       poster_lg   : posterUrl(item.poster_path, "poster_lg"),
       backdrop    : backdropUrl(item.backdrop_path),
+      backdrop_sm : backdropUrl(item.backdrop_path, "backdrop_sm"),
       genre_ids   : item.genre_ids || [],
       genres      : (item.genres || []).map(g => g.name),
       origin_country: item.origin_country || [],
@@ -141,8 +183,8 @@ const TMDB = (() => {
   }
 
   // ── Discover ──────────────────────────────────────────────────────────
-  async function discover(mediaType, params = {}) {
-    const data = await _fetch(`/discover/${mediaType}`, params);
+  async function discover(mediaType, params = {}, opts = {}) {
+    const data = await _fetch(`/discover/${mediaType}`, params, opts);
     return {
       results     : data.results.map(i => _normalise(i, mediaType)),
       total_pages : data.total_pages,
@@ -156,7 +198,8 @@ const TMDB = (() => {
       mediaType = "all", // "all", "movie", "tv"
       sortBy = "popularity.desc",
       page = 1,
-      region = "US"
+      region = "US",
+      signal = null
     } = options;
 
     const baseParams = {
@@ -165,16 +208,17 @@ const TMDB = (() => {
       sort_by: sortBy,
       page: page
     };
+    const fetchOpts = signal ? { signal } : {};
 
     if (mediaType === "movie") {
-      return await discover("movie", baseParams);
+      return await discover("movie", baseParams, fetchOpts);
     } else if (mediaType === "tv") {
-      return await discover("tv", baseParams);
+      return await discover("tv", baseParams, fetchOpts);
     } else {
       // Parallel fetch for movies & TV series
       const [moviesRes, tvRes] = await Promise.all([
-        discover("movie", baseParams).catch(() => ({ results: [] })),
-        discover("tv", baseParams).catch(() => ({ results: [] }))
+        discover("movie", baseParams, fetchOpts).catch(err => { if (err?.name === "AbortError") throw err; return { results: [] }; }),
+        discover("tv", baseParams, fetchOpts).catch(err => { if (err?.name === "AbortError") throw err; return { results: [] }; })
       ]);
 
       const movies = moviesRes.results || [];

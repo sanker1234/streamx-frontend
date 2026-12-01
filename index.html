@@ -59,8 +59,7 @@
       if ('caches' in window) {
         caches.keys().then(function (keys) {
           keys.forEach(function (k) {
-            if (k !== 'nine-cinejoy-v77') {
-            if (k !== 'nine-cinejoy-v78') {
+            if (k !== 'nine-cinejoy-v89') {
               caches.delete(k);
             }
           });
@@ -68,11 +67,16 @@
       }
     }
   </script>
+  <link rel="preconnect" href="https://image.tmdb.org" crossorigin>
+  <link rel="dns-prefetch" href="https://s4.anilist.co">
   <link rel="canonical" href="https://cinejoy.pages.dev/">
-  <link rel="stylesheet" href="css/style.css?v=87.0">
-  <link rel="stylesheet" href="css/player-universal.css?v=87.0">
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
-  <link rel="manifest" href="manifest.json?v=87.0">
+  <link rel="stylesheet" href="css/style.css?v=89.0">
+  <link rel="stylesheet" href="css/player-universal.css?v=89.0">
+  <link rel="stylesheet" href="css/spatial.css?v=89.0">
+  <link rel="stylesheet" href="css/intro.css?v=89.0">
+  <script>try{var _cjH=(location.hash||"").toLowerCase();if(sessionStorage.getItem("cinejoy_startup_intro_played")!=="1"&&!_cjH.startsWith("#/play")&&!_cjH.startsWith("#/watch"))document.documentElement.classList.add("cj-startup-pending");}catch(_){}</script>
+  <script async src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <link rel="manifest" href="manifest.json?v=89.0">
 </head>
 <body>
 <!-- ── Premium CineJoy Initial Branded Loading Screen ──────── -->
@@ -99,8 +103,12 @@
   </div>
 </div>
 
-<!-- ── Atmospheric Ambient Bleed (cinejoy.pk Background Glow) ────── -->
-<div class="ambient-bleed" id="ambient-bleed" aria-hidden="true"></div>
+<!-- ── Atmospheric Ambient Bleed (Spatial Environmental Backdrop) ────── -->
+<div class="ambient-bleed" id="ambient-bleed" aria-hidden="true">
+  <div class="ambient-layer" id="ambient-layer-a"></div>
+  <div class="ambient-layer" id="ambient-layer-b"></div>
+  <div class="ambient-vignette"></div>
+</div>
 
 <!-- ── Smooth Cinematic Action / Transition Loader ──────────── -->
 <div id="cinejoy-action-loader" class="cinejoy-action-loader" aria-hidden="true" style="display:none">
@@ -1928,7 +1936,7 @@
 <!-- ── Desktop Card Hover Preview Popover (1Flex-inspired, White Glassmorphism) ── -->
 <div id="card-hover-popover" class="card-hover-popover" style="display:none;" role="dialog" aria-label="Card Preview">
   <div class="chp-backdrop-wrap">
-    <img id="chp-img" class="chp-backdrop-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="Preview Backdrop">
+    <img id="chp-img" class="chp-backdrop-img" decoding="async" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="Preview Backdrop">
     <div class="chp-backdrop-gradient"></div>
     <div id="chp-title" class="chp-title-badge"></div>
   </div>
@@ -1967,7 +1975,7 @@
 <!-- ── Desktop Manga Card Hover Preview Popover ───────── -->
 <div id="manga-hover-popover" class="card-hover-popover manga-hover-popover" style="display:none;" role="dialog" aria-label="Manga Preview">
   <div class="chp-backdrop-wrap" onclick="Manga.openDetailFromHover()" style="cursor:pointer;" title="Click to view details">
-    <img id="mhp-img" class="chp-backdrop-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="Manga Preview Backdrop">
+    <img id="mhp-img" class="chp-backdrop-img" decoding="async" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="Manga Preview Backdrop">
     <div class="chp-backdrop-gradient"></div>
     <div id="mhp-title" class="chp-title-badge"></div>
   </div>
@@ -2170,17 +2178,19 @@
 </div>
 
 <!-- ── Scripts — loaded in dependency order ───────── -->
-<script src="js/config.js?v=87.0"></script>
-<script src="js/tmdb.js?v=87.0"></script>
-<script src="js/anilist.js?v=87.0"></script>
-<script src="js/watchlist.js?v=87.0"></script>
-<script src="js/history.js?v=87.0"></script>
-<script src="js/mangaHistory.js?v=87.0"></script>
-<script src="js/manga.js?v=87.0"></script>
-<script src="js/universalPlayer.js?v=87.0"></script>
-<script src="js/player.js?v=87.0"></script>
-<script src="js/livetv.js?v=87.0"></script>
-<script src="js/app.js?v=87.0"></script>
+<script src="js/config.js?v=89.0"></script>
+<script src="js/tmdb.js?v=89.0"></script>
+<script src="js/anilist.js?v=89.0"></script>
+<script src="js/watchlist.js?v=89.0"></script>
+<script src="js/history.js?v=89.0"></script>
+<script src="js/mangaHistory.js?v=89.0"></script>
+<script src="js/manga.js?v=89.0"></script>
+<script src="js/universalPlayer.js?v=89.0"></script>
+<script src="js/player.js?v=89.0"></script>
+<script src="js/livetv.js?v=89.0"></script>
+<script src="js/spatial.js?v=89.0"></script>
+<script src="js/intro.js?v=89.0"></script>
+<script src="js/app.js?v=89.0"></script>
 
 </body>
 

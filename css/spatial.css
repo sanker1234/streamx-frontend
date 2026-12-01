@@ -1,0 +1,1656 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   CINEJOY — SPATIAL DESIGN SYSTEM (visionOS-Inspired Depth & Liquid Glass)
+   Cohesive multi-layered spatial environment, perspective cards, floating HUDs,
+   and compositor-friendly motion with full reduced-motion & mobile adaptation.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Spatial Glass Surface Hierarchy ───────────────────────────────────── */
+  --spatial-bg: #050507;
+  --spatial-surface-1: rgba(16, 20, 34, 0.54);
+  --spatial-surface-2: rgba(20, 25, 42, 0.70);
+  --spatial-surface-3: rgba(24, 30, 50, 0.84);
+  --spatial-surface-active: rgba(255, 255, 255, 0.16);
+
+  --spatial-border-subtle: rgba(255, 255, 255, 0.11);
+  --spatial-border-specular: rgba(255, 255, 255, 0.28);
+  --spatial-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+
+  --spatial-shadow-1: 0 10px 28px -8px rgba(0, 0, 0, 0.55);
+  --spatial-shadow-2: 0 22px 52px -12px rgba(0, 0, 0, 0.72),
+    0 4px 16px rgba(0, 0, 0, 0.45);
+  --spatial-shadow-3: 0 34px 80px -14px rgba(0, 0, 0, 0.88),
+    0 0 32px -6px rgba(255, 255, 255, 0.08);
+
+  --spatial-blur-sm: blur(14px) saturate(165%);
+  --spatial-blur-md: blur(22px) saturate(180%);
+  --spatial-blur-lg: blur(30px) saturate(195%);
+
+  /* ── Spatial Depth & Motion Tokens ─────────────────────────────────────── */
+  --spatial-perspective: 1200px;
+  --spatial-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --spatial-duration-fast: 180ms;
+  --spatial-duration: 320ms;
+  --spatial-duration-slow: 480ms;
+
+  --spatial-radius-card: 16px;
+  --spatial-radius-panel: 22px;
+  --spatial-radius-stage: 28px;
+}
+
+/* ── 1. Spatial Environment & Ambient Depth Layer (Layer 0) ─────────────── */
+/* IMPORTANT: Never apply perspective, transform, or filter on body/html so
+   position: fixed overlays (#top-header, #player-modal-bg, #mobile-bottom-nav)
+   always anchor to the true viewport. */
+body {
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(120, 145, 195, 0.10) 0%, transparent 65%),
+    radial-gradient(ellipse 60% 45% at 85% 20%, rgba(160, 175, 210, 0.05) 0%, transparent 60%),
+    var(--spatial-bg) !important;
+}
+
+/* Re-enable subtle atmospheric ambient bleed without distracting neon/noise */
+.ambient-bleed {
+  display: block !important;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.72;
+  transition: opacity 0.5s var(--spatial-ease);
+}
+
+.ambient-bleed::before {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.055) 0%, transparent 45%),
+    radial-gradient(circle at 78% 14%, rgba(148, 175, 225, 0.06) 0%, transparent 50%);
+  transform: translate3d(var(--ambient-x, 0px), var(--ambient-y, 0px), 0);
+  transition: transform 0.6s var(--spatial-ease);
+  pointer-events: none;
+}
+
+.ambient-layer.is-active {
+  opacity: 0.24 !important;
+}
+
+/* Active pages sit in Layer 1 and recede smoothly when foreground detail/modal opens */
+.page {
+  position: relative;
+  z-index: 1;
+  transform-origin: center top;
+  transition:
+    transform var(--spatial-duration) var(--spatial-ease),
+    opacity var(--spatial-duration) ease,
+    filter var(--spatial-duration) ease;
+}
+
+body.has-modal-open .page {
+  transform: scale(0.968) translate3d(0, 10px, -40px);
+  opacity: 0.42;
+  filter: brightness(0.65);
+  pointer-events: none;
+}
+
+/* ── 2. Spatial Floating Navigation (Layer 1 / Persistent Top Plane) ──────── */
+.top-header.floating-glass-nav {
+  top: 16px;
+  transition: transform var(--spatial-duration) var(--spatial-ease);
+}
+
+.glass-nav-left,
+.glass-header {
+  background: var(--spatial-surface-2) !important;
+  backdrop-filter: var(--spatial-blur-lg) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-lg) !important;
+  border: 1px solid var(--spatial-border-subtle) !important;
+  border-top: 1px solid var(--spatial-border-specular) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2) !important;
+  transition:
+    background var(--spatial-duration-fast) var(--spatial-ease),
+    border-color var(--spatial-duration-fast) var(--spatial-ease),
+    box-shadow var(--spatial-duration) var(--spatial-ease),
+    transform var(--spatial-duration) var(--spatial-ease) !important;
+}
+
+.top-header.is-scrolled .glass-nav-left,
+.top-header.is-scrolled .glass-header {
+  background: var(--spatial-surface-3) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  border-top-color: rgba(255, 255, 255, 0.36) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 24px 56px rgba(0, 0, 0, 0.78) !important;
+  transform: translate3d(0, 2px, 12px);
+}
+
+.glass-nav-item {
+  position: relative;
+  border-radius: 9999px;
+  transition:
+    color var(--spatial-duration-fast) ease,
+    background var(--spatial-duration-fast) ease,
+    transform var(--spatial-duration-fast) var(--spatial-ease),
+    box-shadow var(--spatial-duration-fast) var(--spatial-ease) !important;
+}
+
+.glass-nav-item:hover:not(.active),
+.glass-nav-icon-btn:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #ffffff !important;
+  transform: translate3d(0, -1px, 0);
+}
+
+.glass-nav-item:active,
+.glass-nav-icon-btn:active {
+  transform: scale(0.96);
+}
+
+.glass-nav-item.active {
+  background: linear-gradient(180deg, #ffffff 0%, #e9edf5 100%) !important;
+  color: #050507 !important;
+  box-shadow:
+    0 6px 20px rgba(255, 255, 255, 0.30),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 #ffffff !important;
+}
+
+.glass-nav-icon-btn.active {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #050507 !important;
+  box-shadow: 0 4px 16px rgba(255, 255, 255, 0.28) !important;
+}
+
+/* ── 3. Spatial Cinema Hero Stage ───────────────────────────────────────── */
+#page-home {
+  padding-top: 0 !important;
+}
+
+#hero,
+#anime-hero,
+.manga-hero-banner {
+  position: relative;
+  width: calc(100% - 56px) !important;
+  max-width: 1560px !important;
+  margin: 82px auto 26px !important;
+  height: clamp(500px, 73vh, 720px) !important;
+  min-height: 480px !important;
+  max-height: 740px !important;
+  border-radius: var(--spatial-radius-stage) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-top-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow:
+    var(--spatial-shadow-3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
+  padding: 0 76px 46px 76px !important;
+  overflow: hidden !important;
+  transform-style: preserve-3d;
+  transition:
+    transform var(--spatial-duration-slow) var(--spatial-ease),
+    box-shadow var(--spatial-duration-slow) var(--spatial-ease);
+}
+
+#hero .hero-backdrop,
+#anime-hero .hero-backdrop {
+  inset: 0 !important;
+  opacity: 1;
+  background-position: center 22% !important;
+  transform: scale(1.02) translate3d(var(--hero-px, 0px), var(--hero-py, 0px), 0);
+  transition: transform 0.5s var(--spatial-ease), opacity 0.65s ease !important;
+  will-change: transform;
+}
+
+@starting-style {
+  .hero-slide-entering .hero-backdrop {
+    opacity: 0.16;
+  }
+}
+
+/* Balanced multi-directional scrims keep hero typography crisp over bright or dark stills */
+#hero .hero-cinematic-vignette {
+  background:
+    linear-gradient(92deg, rgba(6, 8, 14, 0.94) 0%, rgba(6, 8, 14, 0.78) 34%, rgba(6, 8, 14, 0.34) 60%, rgba(6, 8, 14, 0.08) 84%, transparent 100%),
+    linear-gradient(0deg, rgba(6, 8, 14, 0.95) 0%, rgba(6, 8, 14, 0.72) 24%, rgba(6, 8, 14, 0.24) 50%, transparent 74%),
+    linear-gradient(180deg, rgba(6, 8, 14, 0.56) 0%, transparent 28%) !important;
+}
+
+/* Dissolve static backdrop softly when muted hero trailer video becomes active */
+#hero:has(.hero-video-layer.is-playing) .hero-backdrop,
+#anime-hero:has(.hero-video-layer.is-playing) .hero-backdrop {
+  opacity: 0.24;
+}
+
+/* Subtle, compositor-only Ken Burns drift using individual scale property */
+@keyframes cjHeroKenBurns {
+  0% {
+    scale: 1.01;
+  }
+
+  100% {
+    scale: 1.075;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+
+  #hero .hero-backdrop,
+  #anime-hero .hero-backdrop {
+    animation: cjHeroKenBurns 24s ease-in-out infinite alternate;
+  }
+}
+
+body.has-modal-open .hero-backdrop,
+body.big-player-active .hero-backdrop,
+#hero:has(.hero-video-layer.is-playing) .hero-backdrop,
+#anime-hero:has(.hero-video-layer.is-playing) .hero-backdrop,
+#hero:has(.hero-pause-btn[aria-label^="Resume"]) .hero-backdrop,
+#anime-hero:has(.hero-pause-btn[aria-label^="Resume"]) .hero-backdrop {
+  animation-play-state: paused !important;
+}
+
+#hero .hero-content,
+#anime-hero .hero-content {
+  transform: translate3d(calc(var(--hero-px, 0px) * -0.35),
+      calc(var(--hero-py, 0px) * -0.35),
+      24px);
+  transition: transform 0.45s var(--spatial-ease), opacity 0.4s ease;
+  max-width: 640px;
+}
+
+#hero .hero-title {
+  font-size: clamp(32px, 4.1vw, 58px) !important;
+  line-height: 1.08 !important;
+  letter-spacing: -0.028em !important;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.92), 0 2px 6px rgba(0, 0, 0, 0.75) !important;
+  margin-bottom: 14px !important;
+}
+
+.hero-title-line-mask {
+  display: block;
+  overflow: hidden;
+  padding-bottom: 0.06em;
+  margin-bottom: -0.06em;
+}
+
+.hero-title-line {
+  display: block;
+  will-change: transform, opacity;
+}
+
+@keyframes cjHeroLineFall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -22px, 0) scale(0.992);
+  }
+
+  72% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cjHeroSeqReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #hero.hero-slide-entering .hero-title-line {
+    animation: cjHeroLineFall 0.62s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--line-idx, 0) * 95ms) both;
+  }
+
+  #hero.hero-slide-entering .hero-meta-bar {
+    animation: cjHeroSeqReveal 0.46s var(--spatial-ease) 160ms both;
+  }
+
+  #hero.hero-slide-entering .hero-overview {
+    animation: cjHeroSeqReveal 0.48s var(--spatial-ease) 235ms both;
+  }
+
+  #hero.hero-slide-entering .hero-btns {
+    animation: cjHeroSeqReveal 0.48s var(--spatial-ease) 310ms both;
+  }
+}
+
+#hero .hero-overview {
+  max-width: 54ch !important;
+  font-size: 14.5px !important;
+  line-height: 1.58 !important;
+  color: rgba(255, 255, 255, 0.84) !important;
+  margin-bottom: 22px !important;
+}
+
+#hero .hero-nav-arrow {
+  width: 44px;
+  height: 44px;
+  background: rgba(12, 16, 26, 0.56);
+  border-color: rgba(255, 255, 255, 0.18);
+  opacity: 0.72;
+  transition: opacity 0.22s ease, transform 0.24s var(--spatial-ease), background 0.2s ease, border-color 0.2s ease;
+}
+
+#hero:hover .hero-nav-arrow,
+#hero:focus-within .hero-nav-arrow {
+  opacity: 1;
+}
+
+#hero .hero-nav-prev {
+  left: 16px;
+}
+
+#hero .hero-nav-next {
+  right: 16px;
+}
+
+.hero-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 12.5px;
+}
+
+.hero-meta-rating {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.34);
+}
+
+.hero-play-btn,
+.theme-btn-primary {
+  box-shadow:
+    0 10px 28px rgba(255, 255, 255, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 #ffffff !important;
+}
+
+.hero-play-btn:active,
+.theme-btn-primary:active,
+.hero-circle-btn:active,
+.pm-play-pill-btn:active,
+.pm-circle-btn:active {
+  transform: scale(0.96) !important;
+}
+
+/* Spatial Hero Slide Controls + WCAG Pause Button */
+.hero-slide-hud {
+  position: absolute;
+  right: 28px;
+  bottom: 24px;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#hero .hero-dots,
+#anime-hero .hero-dots {
+  position: static !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 9999px;
+  background: rgba(14, 18, 28, 0.62);
+  backdrop-filter: var(--spatial-blur-sm);
+  -webkit-backdrop-filter: var(--spatial-blur-sm);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-1);
+}
+
+.hero-pause-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(14, 18, 28, 0.68);
+  backdrop-filter: var(--spatial-blur-sm);
+  -webkit-backdrop-filter: var(--spatial-blur-sm);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-1);
+  transition: background 0.18s ease, transform 0.18s var(--spatial-ease);
+}
+
+.hero-pause-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  transform: scale(1.08);
+}
+
+#anime-hero.hero-slide-entering .hero-content {
+  animation: spatialHeroContentIn 0.48s var(--spatial-ease) both;
+}
+
+@keyframes spatialHeroContentIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 24px) scale(1);
+  }
+}
+
+/* ── 4. Spatial Platform Spotlight Panel ────────────────────────────────── */
+.streaming-platform-section {
+  width: calc(100% - 56px) !important;
+  max-width: 1560px !important;
+  margin: 12px auto 32px !important;
+  padding: 26px 28px 24px !important;
+  background: var(--spatial-surface-1) !important;
+  border: 1px solid var(--spatial-border-subtle) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-radius: var(--spatial-radius-stage) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2) !important;
+}
+
+.platform-pill {
+  transition:
+    transform var(--spatial-duration-fast) var(--spatial-ease),
+    background var(--spatial-duration-fast) ease,
+    border-color var(--spatial-duration-fast) ease,
+    box-shadow var(--spatial-duration-fast) ease !important;
+}
+
+.platform-pill:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.platform-pill.active {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+/* ── 5. Spatial Movie Shelves, Top 10 & Continue Watching (Layers 2 & 3) ─── */
+#page-home #history-rows {
+  padding: 0 !important;
+}
+
+#page-home #home-rows {
+  padding: 0 0 68px !important;
+}
+
+.row-section {
+  position: relative;
+  z-index: 2;
+  padding-inline: 28px;
+  max-width: 1616px;
+  margin-inline: auto;
+}
+
+#page-home .row-section {
+  width: calc(100% - 56px) !important;
+  max-width: 1560px !important;
+  margin: 0 auto 38px !important;
+  padding-inline: 0 !important;
+}
+
+#page-home #home-rows>.row-section+.row-section {
+  border-top: none;
+  padding-top: 0;
+}
+
+.row-header {
+  padding-inline: 4px;
+}
+
+#page-home .row-header {
+  padding: 0 10px !important;
+  margin-bottom: 12px !important;
+}
+
+#page-home .row-rail-wrap {
+  padding: 0 !important;
+}
+
+.row-title {
+  font-size: 21px !important;
+  font-weight: 750 !important;
+  letter-spacing: -0.022em !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+#page-home .row-subtitle {
+  font-size: 12.5px !important;
+  color: rgba(255, 255, 255, 0.56) !important;
+  letter-spacing: 0.01em;
+}
+
+.row-see-all {
+  padding: 6px 13px !important;
+  border-radius: 9999px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  color: rgba(255, 255, 255, 0.82) !important;
+  font-size: 12.5px !important;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s var(--spatial-ease) !important;
+}
+
+.row-see-all:hover {
+  background: rgba(255, 255, 255, 0.15) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+  transform: translateX(2px) !important;
+}
+
+#page-home .row-arrow {
+  width: 40px;
+  height: 40px;
+  background: rgba(12, 16, 28, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+#page-home .row-arrow-prev {
+  left: 8px;
+}
+
+#page-home .row-arrow-next {
+  right: 8px;
+}
+
+.row-scroll,
+.platform-rail,
+.browse-grid,
+.search-grid,
+.wl-grid {
+  perspective: var(--spatial-perspective);
+}
+
+.row-scroll {
+  padding: 18px 8px 30px !important;
+  scroll-snap-type: x proximity;
+}
+
+#page-home .row-scroll {
+  gap: 20px !important;
+  padding: 14px 10px 26px !important;
+  scroll-padding-inline: 10px;
+}
+
+.row-scroll>.card,
+.row-scroll>.top10-item,
+.platform-rail>.platform-card {
+  scroll-snap-align: start;
+}
+
+/* Spatial Card Base (Layer 2) */
+.card,
+.top10-item,
+.platform-card,
+.manga-card {
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --glare-x: 50%;
+  --glare-y: 25%;
+  transform-style: preserve-3d;
+  transition:
+    transform var(--spatial-duration) var(--spatial-ease),
+    opacity var(--spatial-duration) ease;
+}
+
+#page-home .card:not(.card-backdrop-type):not(.history-card) .card-poster,
+#page-home .card.card-backdrop-type .card-backdrop-poster,
+#page-home .top10-card-wrap {
+  border-radius: 14px;
+  border-color: rgba(255, 255, 255, 0.12);
+  border-top-color: rgba(255, 255, 255, 0.25);
+  box-shadow:
+    0 16px 34px -8px rgba(0, 0, 0, 0.86),
+    0 4px 12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+/* Prevent duplicate stacked hover lift on inner poster wraps */
+#page-home .card:not(.card-backdrop-type):hover .card-poster,
+#page-home .card.card-backdrop-type:hover .card-backdrop-poster,
+#page-home .top10-item:hover .top10-card-wrap {
+  transform: none !important;
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 24px 48px -10px rgba(0, 0, 0, 0.94),
+    0 8px 20px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+/* Defer layout/style/paint of off-screen shelves below initial viewport fold */
+#home-rows>.row-section:nth-child(n+4),
+#anime-home-rows>.row-section:nth-child(n+4) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+}
+
+@supports not (content-visibility: auto) {
+
+  #home-rows>.row-section:nth-child(n+4),
+  #anime-home-rows>.row-section:nth-child(n+4) {
+    contain: layout style paint;
+  }
+}
+
+/* Specular radial sheen overlay tracking cursor on desktop */
+.card-poster::before,
+.platform-card-img-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at var(--glare-x, 50%) var(--glare-y, 25%),
+      rgba(255, 255, 255, 0.20) 0%,
+      rgba(255, 255, 255, 0.05) 32%,
+      transparent 68%);
+  opacity: 0;
+  transition: opacity 0.26s ease;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* ── Top 10 Cinematic Outlined Ranks & Unified Lift ─────────────────────── */
+#page-home .row-scroll-top10 {
+  gap: 26px !important;
+  padding-top: 16px !important;
+  padding-bottom: 28px !important;
+}
+
+#page-home .top10-item {
+  align-items: flex-end;
+}
+
+#page-home .top10-rank {
+  flex-shrink: 0;
+  font-size: clamp(92px, 7.2vw, 112px);
+  font-variant-numeric: tabular-nums;
+  line-height: 0.78;
+  letter-spacing: -0.04em;
+  color: rgba(11, 14, 22, 0.94);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.2px rgba(255, 255, 255, 0.72);
+  text-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.88),
+    0 0 14px rgba(255, 255, 255, 0.08);
+  margin-right: -6px;
+  margin-bottom: 4px;
+  padding-left: 2px;
+  transform: translateZ(6px);
+  transition:
+    color 0.26s var(--spatial-ease),
+    -webkit-text-stroke-color 0.26s var(--spatial-ease),
+    text-shadow 0.26s var(--spatial-ease),
+    transform 0.26s var(--spatial-ease);
+}
+
+#page-home .top10-item:hover .top10-rank,
+#page-home .top10-item:focus-visible .top10-rank,
+#page-home .top10-item.spatial-selected .top10-rank {
+  color: rgba(24, 30, 48, 0.96);
+  -webkit-text-stroke-color: #ffffff;
+  text-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.92),
+    0 0 22px rgba(255, 255, 255, 0.24);
+}
+
+#page-home .top10-card-wrap {
+  width: 192px;
+}
+
+/* ── Continue Watching Widescreen Card & Progress Polish ────────────────── */
+#page-home .history-card {
+  width: 268px !important;
+  flex: 0 0 268px !important;
+}
+
+#page-home .history-card .card-poster.history-poster {
+  aspect-ratio: 16 / 9 !important;
+  border-radius: 14px !important;
+}
+
+#page-home .history-ep {
+  bottom: 14px;
+  left: 10px;
+  background: rgba(10, 14, 24, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#page-home .history-progress-track {
+  height: 5px !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(4px);
+}
+
+#page-home .history-progress-fill {
+  height: 100% !important;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.86) 0%, #ffffff 100%) !important;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35) !important;
+  border-radius: 0 4px 4px 0 !important;
+}
+
+#page-home .history-card .card-info {
+  padding: 10px 4px 0 !important;
+}
+
+#page-home .history-card .card-title {
+  height: auto !important;
+  min-height: 1.35em;
+  font-size: 14px !important;
+  margin-bottom: 5px !important;
+  color: rgba(255, 255, 255, 0.96) !important;
+}
+
+#page-home .history-card .card-meta {
+  gap: 8px !important;
+}
+
+#page-home .history-time-hint {
+  color: rgba(255, 255, 255, 0.72);
+  font-weight: 600;
+}
+
+/* ── Calm Low-Overhead Skeleton Placeholders (Zero Infinite Repaint) ──── */
+#page-home .card-skeleton .card-poster,
+#page-home .card-skeleton .card-backdrop-poster,
+#page-home .top10-skeleton .card-poster {
+  background: linear-gradient(155deg, rgba(24, 30, 48, 0.72) 0%, rgba(14, 18, 30, 0.9) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+#page-home .card-skeleton .card-poster::after,
+#page-home .card-skeleton .card-backdrop-poster::after,
+#page-home .top10-skeleton .card-poster::after {
+  animation: none !important;
+  transform: none !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, transparent 45%) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+
+  .card:hover,
+  .card:focus-visible,
+  .card.spatial-selected,
+  .platform-card:hover,
+  .platform-card:focus-visible,
+  .manga-card:hover,
+  .manga-card:focus-visible {
+    will-change: transform;
+    transform: perspective(920px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translate3d(0, -8px, 22px) scale(1.035) !important;
+    z-index: 30;
+  }
+
+  .top10-item:hover,
+  .top10-item:focus-visible,
+  .top10-item.spatial-selected {
+    will-change: transform;
+    transform: perspective(920px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translate3d(0, -8px, 22px) scale(1.032) !important;
+    z-index: 30;
+  }
+
+  .card:hover .card-poster::before,
+  .card:focus-visible .card-poster::before,
+  .card.spatial-selected .card-poster::before,
+  .platform-card:hover .platform-card-img-wrap::before,
+  .platform-card:focus-visible .platform-card-img-wrap::before {
+    opacity: 1;
+  }
+
+  /* Neighboring cards subtly recede to emphasize active focus */
+  .row-scroll:has(.card:hover) .card:not(:hover),
+  .row-scroll:has(.card:focus-visible) .card:not(:focus-visible),
+  .row-scroll:has(.top10-item:hover) .top10-item:not(:hover),
+  .row-scroll:has(.top10-item:focus-visible) .top10-item:not(:focus-visible),
+  .platform-rail:has(.platform-card:hover) .platform-card:not(:hover),
+  .platform-rail:has(.platform-card:focus-visible) .platform-card:not(:focus-visible) {
+    transform: scale(0.978) translate3d(0, 1px, -8px);
+    opacity: 0.82;
+  }
+}
+
+.card.spatial-selected .card-poster,
+.top10-item.spatial-selected .card-poster,
+.card:focus-visible .card-poster,
+.top10-item:focus-visible .card-poster,
+.platform-card:focus-visible .platform-card-img-wrap {
+  border-color: rgba(255, 255, 255, 0.55) !important;
+  box-shadow:
+    0 24px 56px -10px rgba(0, 0, 0, 0.92),
+    0 0 22px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+.pm-ep-card:focus-visible,
+.upcoming-card:focus-visible {
+  transform: translate3d(0, -4px, 12px) scale(1.015);
+  border-color: rgba(255, 255, 255, 0.48);
+  box-shadow: var(--spatial-shadow-2);
+}
+
+/* Smooth poster image reveal without blocking non-lazy images */
+.card-img:not(.lazy) {
+  opacity: 1;
+}
+
+.card-img.lazy {
+  opacity: 0;
+  transition: opacity 0.28s var(--spatial-ease), transform 0.45s var(--spatial-ease);
+}
+
+.card-img.lazy.loaded {
+  opacity: 1;
+}
+
+/* Tactile button & filter pill micro-interactions */
+:is(.pill-btn, .settings-tab-btn, .settings-pill, .platform-pill, .row-see-all, .header-back-btn, .settings-sm-btn) {
+  transition:
+    transform 0.16s var(--spatial-ease),
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+:is(.pill-btn, .settings-tab-btn, .settings-pill, .platform-pill, .row-see-all, .header-back-btn, .settings-sm-btn):active:not(:disabled) {
+  transform: scale(0.97) !important;
+}
+
+/* Subtle edge fade masks on desktop horizontal carousels */
+@media (min-width: 769px) {
+  @supports (mask-image: linear-gradient(black, black)) {
+
+    .row-scroll,
+    .platform-rail {
+      padding-inline: 10px !important;
+      scroll-padding-inline: 10px;
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 8px, #000 calc(100% - 14px), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0%, #000 8px, #000 calc(100% - 14px), transparent 100%);
+    }
+  }
+}
+
+/* Dropdown & Disclaimer Modal entry transitions */
+.profile-dropdown,
+.disclaimer-modal-card,
+.pm-season-dropdown-menu {
+  transition: opacity 0.22s var(--spatial-ease), transform 0.24s var(--spatial-ease), display 0.24s;
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+
+  .profile-dropdown,
+  .disclaimer-modal-card,
+  .pm-season-dropdown-menu {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+}
+
+.card:active,
+.top10-item:active,
+.platform-card:active {
+  transform: scale(0.975) !important;
+}
+
+/* Ensure card controls are reachable on touch / keyboard without mouse hover */
+@media (hover: none) {
+
+  .card .card-wl,
+  .top10-item .card-wl {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+
+.card:focus-within .card-wl,
+.card:focus-within .card-overlay,
+.top10-item:focus-within .card-wl,
+.top10-item:focus-within .card-overlay {
+  opacity: 1;
+}
+
+/* Spatial Popover Hovercard (Layer 3) */
+.card-hover-popover {
+  background: var(--spatial-surface-3) !important;
+  backdrop-filter: var(--spatial-blur-lg) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-lg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-top-color: rgba(255, 255, 255, 0.36) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-3) !important;
+  transform-origin: center center;
+  transform: perspective(900px) translate3d(0, 8px, 0) scale(0.92);
+}
+
+.card-hover-popover.visible {
+  transform: perspective(900px) translate3d(0, 0, 0) scale(1);
+}
+
+/* ── 6. Spatial Movie & TV Detail Experience (Layer 4) ───────────────────── */
+#player-modal-bg.open {
+  background: radial-gradient(ellipse at 50% 0%, rgba(16, 22, 36, 0.85), rgba(5, 5, 7, 0.98)) !important;
+}
+
+.player-modal.cinematic-detail-modal {
+  background: transparent !important;
+}
+
+.player-modal.cinematic-detail-modal.view-modal {
+  max-width: 1180px !important;
+  width: min(1180px, calc(100vw - 48px)) !important;
+  margin: 78px auto 48px !important;
+  border-radius: var(--spatial-radius-stage) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-top-color: rgba(255, 255, 255, 0.32) !important;
+  background: rgba(10, 13, 22, 0.94) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-3) !important;
+  overflow: hidden !important;
+  min-height: auto !important;
+}
+
+.pm-hero-split-layout {
+  gap: 32px !important;
+}
+
+/* Floating Spatial Poster Card inside Detail Hero */
+.pm-floating-poster-wrap {
+  flex-shrink: 0;
+  width: 186px;
+  align-self: flex-end;
+  perspective: 900px;
+}
+
+.pm-floating-poster {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(255, 255, 255, 0.42);
+  box-shadow:
+    0 28px 60px rgba(0, 0, 0, 0.85),
+    0 8px 20px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  background: rgba(18, 22, 36, 0.8);
+  transform: perspective(900px) rotateY(4deg) translate3d(0, 0, 20px);
+  transition: transform 0.38s var(--spatial-ease), box-shadow 0.38s var(--spatial-ease);
+}
+
+.pm-floating-poster:hover {
+  transform: perspective(900px) rotateY(0deg) translate3d(0, -6px, 34px) scale(1.03);
+  box-shadow:
+    0 36px 72px rgba(0, 0, 0, 0.92),
+    0 0 28px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.pm-floating-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Detail Metadata Inspector Card */
+.pm-hero-side-card {
+  background: var(--spatial-surface-2) !important;
+  backdrop-filter: var(--spatial-blur-lg) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-lg) !important;
+  border: 1px solid var(--spatial-border-subtle) !important;
+  border-top: 1px solid var(--spatial-border-specular) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2) !important;
+}
+
+.pm-ep-card,
+.pm-trailer-card,
+.rec-card,
+.relation-card {
+  transition:
+    transform var(--spatial-duration) var(--spatial-ease),
+    box-shadow var(--spatial-duration) var(--spatial-ease),
+    border-color var(--spatial-duration-fast) ease !important;
+}
+
+.pm-ep-card:hover,
+.pm-trailer-card:hover,
+.rec-card:hover,
+.relation-card:hover {
+  transform: translate3d(0, -5px, 16px) scale(1.02) !important;
+  box-shadow: var(--spatial-shadow-2) !important;
+}
+
+.pm-trailer-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100020;
+  background: rgba(4, 6, 12, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.pm-trailer-modal-card {
+  width: min(960px, 100%);
+  aspect-ratio: 16 / 9;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: var(--spatial-shadow-3);
+  position: relative;
+}
+
+.pm-trailer-modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(14, 18, 28, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+/* ── 7. Spatial Video Player HUD & Floating Controls ────────────────────── */
+/* UniversalPlayer Spatial Floating Controls */
+.sx-player-container {
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--spatial-shadow-3);
+}
+
+.sx-controls-overlay {
+  padding: 18px 22px !important;
+  background: linear-gradient(to bottom,
+      rgba(4, 6, 12, 0.62) 0%,
+      transparent 24%,
+      transparent 68%,
+      rgba(4, 6, 12, 0.72) 100%) !important;
+  transition: opacity 0.28s var(--spatial-ease), transform 0.28s var(--spatial-ease) !important;
+}
+
+.sx-controls-overlay.autohide {
+  opacity: 0 !important;
+  transform: translate3d(0, 6px, 0);
+}
+
+.sx-title-group {
+  padding: 7px 14px;
+  border-radius: 14px;
+  background: rgba(14, 18, 28, 0.64);
+  backdrop-filter: var(--spatial-blur-sm);
+  -webkit-backdrop-filter: var(--spatial-blur-sm);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-1);
+}
+
+.sx-top-actions {
+  padding: 5px;
+  border-radius: 9999px;
+  background: rgba(14, 18, 28, 0.64);
+  backdrop-filter: var(--spatial-blur-sm);
+  -webkit-backdrop-filter: var(--spatial-blur-sm);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-1);
+}
+
+.sx-bottom-bar {
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 12px 16px 10px !important;
+  border-radius: 20px;
+  background: rgba(14, 18, 30, 0.72);
+  backdrop-filter: var(--spatial-blur-md);
+  -webkit-backdrop-filter: var(--spatial-blur-md);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-color: rgba(255, 255, 255, 0.3);
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2);
+}
+
+.sx-btn-icon {
+  border-radius: 9999px !important;
+  background: rgba(255, 255, 255, 0.10) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  transition:
+    background var(--spatial-duration-fast) ease,
+    transform var(--spatial-duration-fast) var(--spatial-ease),
+    border-color var(--spatial-duration-fast) ease !important;
+}
+
+.sx-btn-icon:hover {
+  background: rgba(255, 255, 255, 0.22) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  transform: scale(1.06) !important;
+}
+
+.sx-volume-group {
+  padding: 3px 10px 3px 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.sx-menu-panel {
+  bottom: 92px !important;
+  background: var(--spatial-surface-3) !important;
+  backdrop-filter: var(--spatial-blur-lg) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-lg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-top-color: rgba(255, 255, 255, 0.36) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-3) !important;
+  transform-origin: bottom right;
+  animation: spatialPopoverIn 0.22s var(--spatial-ease) both;
+}
+
+@keyframes spatialPopoverIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.95);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Big Cinema Player HUD Enhancements (Preserve inset:0 mobile & block layout) */
+.big-player-top-bar {
+  padding: 14px 24px 0 !important;
+  height: 74px !important;
+  transition:
+    opacity 0.32s var(--spatial-ease),
+    transform 0.32s var(--spatial-ease) !important;
+}
+
+.big-player-top-bar.bar-hidden {
+  transform: translate3d(0, -14px, 0) !important;
+}
+
+.big-player-back-btn,
+.big-player-title-wrap,
+.big-player-action-btn {
+  background: var(--spatial-surface-2) !important;
+  backdrop-filter: var(--spatial-blur-md) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-md) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-top-color: rgba(255, 255, 255, 0.32) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2) !important;
+}
+
+.big-player-title-wrap {
+  border-radius: 9999px !important;
+  padding: 7px 18px !important;
+}
+
+.big-player-side-server-tab {
+  background: var(--spatial-surface-2) !important;
+  backdrop-filter: var(--spatial-blur-md) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-md) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2) !important;
+}
+
+.big-player-side-server-drawer {
+  background: var(--spatial-surface-3) !important;
+  backdrop-filter: var(--spatial-blur-lg) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-lg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-3) !important;
+}
+
+@media (min-width: 769px) {
+  .big-player-side-server-drawer {
+    top: 82px !important;
+    bottom: 18px !important;
+    right: 18px !important;
+    height: auto !important;
+    border-radius: 22px !important;
+  }
+}
+
+/* ── 8. Shared Spatial Panels (Search, Settings, Live TV, Manga, Modals) ── */
+.search-modal-dialog,
+.settings-glass-card,
+.livetv-theater-card,
+.manga-detail-dialog,
+.disclaimer-modal-card,
+.not-found-card,
+.profile-hero-card,
+.stat-card {
+  background: var(--spatial-surface-2) !important;
+  border: 1px solid var(--spatial-border-subtle) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2) !important;
+}
+
+.settings-tabs-bar,
+.livetv-view-tabs {
+  background: var(--spatial-surface-2) !important;
+  border: 1px solid var(--spatial-border-subtle) !important;
+  border-top-color: rgba(255, 255, 255, 0.24) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-1) !important;
+}
+
+.scroll-to-top-btn {
+  background: var(--spatial-surface-2) !important;
+  backdrop-filter: var(--spatial-blur-md) !important;
+  -webkit-backdrop-filter: var(--spatial-blur-md) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-top-color: rgba(255, 255, 255, 0.36) !important;
+  box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-2) !important;
+}
+
+/* ── 9. View Transitions API (Page & Detail Continuity) ─────────────────── */
+::view-transition-group(*) {
+  animation-duration: 0.34s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+::view-transition-old(root) {
+  animation: spatialViewOut 0.24s ease both;
+}
+
+::view-transition-new(root) {
+  animation: spatialViewIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes spatialViewOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0.25;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes spatialViewIn {
+  from {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ── 10. Tablet & Mobile Responsive Spatial Adaptations ─────────────────── */
+@media (max-width: 1024px) {
+  :root {
+    --spatial-perspective: 800px;
+  }
+
+  #hero,
+  #anime-hero,
+  .manga-hero-banner {
+    width: calc(100% - 32px) !important;
+    margin: 76px auto 20px !important;
+    padding: 0 28px 34px 28px !important;
+  }
+
+  .streaming-platform-section {
+    width: calc(100% - 32px) !important;
+    padding: 20px !important;
+  }
+
+  .row-section {
+    padding-inline: 16px;
+  }
+
+  #page-home .row-section {
+    width: calc(100% - 32px) !important;
+    padding-inline: 0 !important;
+  }
+
+  #page-home .row-scroll-top10 {
+    gap: 22px !important;
+  }
+
+  #page-home .top10-rank {
+    font-size: 86px;
+    -webkit-text-stroke: 2px rgba(255, 255, 255, 0.72);
+    margin-right: -5px;
+    margin-bottom: 3px;
+  }
+
+  #page-home .top10-card-wrap {
+    width: 174px;
+  }
+
+  .pm-floating-poster-wrap {
+    width: 146px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1280px) {
+  .glass-nav-item {
+    padding: 7px 11px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 768px) {
+  .top-header.floating-glass-nav {
+    top: 10px !important;
+    left: 10px !important;
+    right: 10px !important;
+    width: calc(100% - 20px) !important;
+    max-width: calc(100% - 20px) !important;
+  }
+
+  .mobile-hamburger-btn,
+  .glass-nav-right-mobile {
+    display: inline-flex !important;
+  }
+
+  .glass-nav-links {
+    display: none !important;
+  }
+}
+
+@media (max-width: 767px) {
+
+  #hero,
+  #anime-hero,
+  .manga-hero-banner {
+    width: calc(100% - 20px) !important;
+    margin: 68px auto 14px !important;
+    height: auto !important;
+    min-height: 410px !important;
+    max-height: 540px !important;
+    border-radius: 22px !important;
+    padding: 0 16px 28px 16px !important;
+  }
+
+  #hero {
+    min-height: 446px !important;
+    padding: 20px 16px 64px 16px !important;
+  }
+
+  #hero .hero-title {
+    font-size: clamp(23px, 6.4vw, 31px) !important;
+    max-width: 100% !important;
+    margin-bottom: 10px !important;
+  }
+
+  #hero .hero-overview {
+    font-size: 13px !important;
+    line-height: 1.48 !important;
+    margin-bottom: 16px !important;
+    max-width: 100% !important;
+  }
+
+  .hero-slide-hud {
+    right: 14px;
+    bottom: 14px;
+  }
+
+  /* Anchor hero prev/next arrows in top-right on mobile so they never overlap title */
+  .hero-nav-arrow {
+    top: 14px !important;
+    transform: none !important;
+    width: 36px !important;
+    height: 36px !important;
+    opacity: 0.9 !important;
+  }
+
+  .hero-nav-prev {
+    left: auto !important;
+    right: 56px !important;
+  }
+
+  .hero-nav-next {
+    right: 14px !important;
+  }
+
+  .streaming-platform-section {
+    width: calc(100% - 20px) !important;
+    margin: 8px auto 20px !important;
+    padding: 16px 14px !important;
+    border-radius: 20px !important;
+  }
+
+  .row-section {
+    padding-inline: 10px;
+  }
+
+  #page-home #home-rows {
+    padding: 0 0 84px !important;
+  }
+
+  #page-home .row-section {
+    width: calc(100% - 20px) !important;
+    margin: 0 auto 28px !important;
+    padding-inline: 0 !important;
+  }
+
+  #page-home #home-rows>.row-section+.row-section {
+    padding-top: 0;
+  }
+
+  #page-home .row-header {
+    padding: 0 4px !important;
+    margin-bottom: 10px !important;
+  }
+
+  #page-home .row-title {
+    font-size: 18px !important;
+  }
+
+  #page-home .row-scroll {
+    gap: 14px !important;
+    padding: 10px 4px 20px !important;
+    scroll-padding-inline: 4px;
+  }
+
+  #page-home .card:not(.card-backdrop-type):not(.history-card) {
+    width: 142px !important;
+    flex: 0 0 142px !important;
+  }
+
+  #page-home .card.card-backdrop-type {
+    width: 236px !important;
+    flex: 0 0 236px !important;
+  }
+
+  #page-home .history-card {
+    width: 232px !important;
+    flex: 0 0 232px !important;
+  }
+
+  #page-home .row-scroll-top10 {
+    gap: 20px !important;
+    padding-top: 12px !important;
+    padding-bottom: 22px !important;
+  }
+
+  #page-home .top10-rank {
+    font-size: 70px;
+    letter-spacing: -0.04em;
+    margin-right: -4px;
+    margin-bottom: 2px;
+    padding-left: 2px;
+    -webkit-text-stroke: 1.8px rgba(255, 255, 255, 0.72);
+  }
+
+  #page-home .top10-card-wrap {
+    width: 138px;
+  }
+
+  /* Compact floating spatial dock on mobile */
+  .mobile-bottom-nav {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: max(10px, env(safe-area-inset-bottom)) !important;
+    border-radius: 24px !important;
+    background: var(--spatial-surface-3) !important;
+    backdrop-filter: var(--spatial-blur-lg) !important;
+    -webkit-backdrop-filter: var(--spatial-blur-lg) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    border-top-color: rgba(255, 255, 255, 0.30) !important;
+    box-shadow: var(--spatial-inner-highlight), var(--spatial-shadow-3) !important;
+    padding: 6px 8px !important;
+    height: auto !important;
+  }
+
+  .mobile-bottom-nav-item {
+    min-height: 44px;
+    border-radius: 16px;
+    transition: background 0.18s ease, transform 0.15s ease;
+  }
+
+  .mobile-bottom-nav-item.active {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  /* Simplify 3D tilt on small touchscreens */
+  .pm-floating-poster-wrap {
+    display: none;
+  }
+
+  .card:hover,
+  .top10-item:hover,
+  .platform-card:hover {
+    transform: none !important;
+  }
+
+  .sx-bottom-bar {
+    padding: 8px 12px !important;
+    border-radius: 14px;
+  }
+}
+
+/* ── 11. Accessibility: Reduced Motion & High Contrast Support ──────────── */
+@media (prefers-reduced-motion: reduce) {
+
+  .ambient-bleed::before,
+  #hero .hero-backdrop,
+  #anime-hero .hero-backdrop,
+  #hero .hero-content,
+  #anime-hero .hero-content,
+  .hero-title-line,
+  .hero-meta-bar,
+  .hero-overview,
+  .hero-btns,
+  .page,
+  .card,
+  .top10-item,
+  .platform-card,
+  .pm-floating-poster,
+  .sx-controls-overlay,
+  .big-player-top-bar {
+    transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
+  #hero.hero-slide-entering .hero-title-line,
+  #hero.hero-slide-entering .hero-meta-bar,
+  #hero.hero-slide-entering .hero-overview,
+  #hero.hero-slide-entering .hero-btns,
+  .hero-slide-entering .hero-content,
+  .sx-menu-panel {
+    animation: none !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+html[data-reduce-motion="true"] .ambient-bleed::before,
+html[data-reduce-motion="true"] #hero .hero-backdrop,
+html[data-reduce-motion="true"] #anime-hero .hero-backdrop,
+html[data-reduce-motion="true"] #hero .hero-content,
+html[data-reduce-motion="true"] #anime-hero .hero-content,
+html[data-reduce-motion="true"] .hero-title-line,
+html[data-reduce-motion="true"] .page,
+html[data-reduce-motion="true"] .card,
+html[data-reduce-motion="true"] .top10-item,
+html[data-reduce-motion="true"] .platform-card,
+html[data-reduce-motion="true"] .pm-floating-poster,
+body.reduce-motion .card,
+body.reduce-motion .top10-item,
+body.reduce-motion .platform-card,
+body.reduce-motion .pm-floating-poster {
+  transition: opacity 0.15s ease, background-color 0.15s ease !important;
+  transform: none !important;
+  animation: none !important;
+}
+
+/* ── 12. Scroll-Driven Progressive Enhancement (Compositor-Only) ──────── */
+@keyframes cjHeroContentScroll {
+  from {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  to {
+    opacity: 0.45;
+    translate: 0 -16px;
+  }
+}
+
+@supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+  @media (prefers-reduced-motion: no-preference) {
+
+    #hero .hero-content,
+    #anime-hero .hero-content {
+      animation: cjHeroContentScroll linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 420px;
+    }
+  }
+}
+
+html[data-reduce-motion="true"] #hero .hero-content,
+html[data-reduce-motion="true"] #anime-hero .hero-content,
+body.reduce-motion #hero .hero-content,
+body.reduce-motion #anime-hero .hero-content {
+  animation: none !important;
+}

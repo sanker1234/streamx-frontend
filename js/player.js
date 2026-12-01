@@ -18,6 +18,150 @@ const Player = (() => {
   let _lastVaultDownloadSources = []; // Language Files sources for the Download tab (per-language offline cards)
   let _epSearchQuery = "";     // TV show episode search filter
   let _epSortOrder = "asc";  // TV show episode numeric sort order: "asc" | "desc"
+  let _pendingConfirm = null;
+  let _isFallbackSession = false;
+  let _lastEmbedProgressSaveMs = 0;
+
+  function _normalizeMediaGroup(media) {
+    const m = String(media || "movie").toLowerCase();
+    if (m === "tv" || m === "drama" || m === "series" || m === "show") return "tv";
+    if (m === "anime" || m === "donghua") return "anime";
+    return "movie";
+  }
+
+  function _getAvailableStreamServers() {
+    if (typeof window !== "undefined" && Array.isArray(window.STREAM_SERVERS) && window.STREAM_SERVERS.length) {
+      return window.STREAM_SERVERS;
+    }
+    if (typeof STREAM_SERVERS !== "undefined" && Array.isArray(STREAM_SERVERS)) {
+      return STREAM_SERVERS;
+    }
+    return [];
+  }
+
+  function _isValidStreamServerKey(key) {
+    if (!key) return false;
+    return _getAvailableStreamServers().some(s => s.key === key);
+  }
+
+  function _resolvePreferredServerKey(item, cleanMedia, season, episode, explicitKey = null) {
+    const servers = _getAvailableStreamServers();
+    const globalDefault = (typeof localStorage !== "undefined" && (localStorage.getItem("streamx_default_server") || localStorage.getItem("streamx_server"))) || (servers[0] && servers[0].key) || "nxsha";
+    if (explicitKey && _isValidStreamServerKey(explicitKey)) {
+      return explicitKey;
+    }
+    if (item && item.id != null && typeof StreamXHistory !== "undefined") {
+      if (cleanMedia === "tv" && typeof StreamXHistory.getEpisodeRecord === "function") {
+        const epRec = StreamXHistory.getEpisodeRecord(item.id, "tv", season, episode);
+        const epKey = epRec && (epRec.provider || epRec.server);
+        if (epKey && _isValidStreamServerKey(epKey)) return epKey;
+      } else if (cleanMedia === "movie" && typeof StreamXHistory.getMovieRecord === "function") {
+        const movRec = StreamXHistory.getMovieRecord(item.id);
+        const movKey = movRec && (movRec.provider || movRec.server);
+        if (movKey && _isValidStreamServerKey(movKey)) return movKey;
+      }
+    }
+    return _isValidStreamServerKey(globalDefault) ? globalDefault : ((servers[0] && servers[0].key) || "nxsha");
+  }
+
+  function _cancelPendingProviderConfirm() {
+    if (!_pendingConfirm) return;
+    if (_pendingConfirm.timer) clearTimeout(_pendingConfirm.timer);
+    if (_pendingConfirm.frame && _pendingConfirm.onLoad) {
+      try { _pendingConfirm.frame.removeEventListener("load", _pendingConfirm.onLoad); } catch (_) {}
+    }
+    _pendingConfirm = null;
+  }
+
+  function _commitProviderConfirmation(ctx) {
+    if (!ctx || ctx.confirmed) return;
+    if (ctx.token !== _activeProbeToken) return;
+    ctx.confirmed = true;
+    if (ctx.timer) {
+      clearTimeout(ctx.timer);
+      ctx.timer = null;
+    }
+    if (ctx.frame && ctx.onLoad) {
+      try { ctx.frame.removeEventListener("load", ctx.onLoad); } catch (_) {}
+    }
+    if (_pendingConfirm && _pendingConfirm.id === ctx.id) {
+      _pendingConfirm = null;
+    }
+
+    const item = ctx.item || _details || _item;
+    if (!item || item.id == null) return;
+    const cleanMedia = _normalizeMediaGroup(ctx.media || item.media);
+    const sNum = cleanMedia === "tv" ? (Number(ctx.season || _season) || 1) : null;
+    const eNum = cleanMedia === "tv" ? (Number(ctx.episode || _episode) || 1) : null;
+
+    if (typeof localStorage !== "undefined" && !ctx.isFallback) {
+      localStorage.setItem("streamx_server", ctx.serverKey);
+      localStorage.setItem("streamx_provider", ctx.serverKey);
+    }
+
+    if (typeof StreamXHistory !== "undefined" && typeof StreamXHistory.recordWatch === "function") {
+      let existingRec = null;
+      if (cleanMedia === "tv" && typeof StreamXHistory.getEpisodeRecord === "function") {
+        existingRec = StreamXHistory.getEpisodeRecord(item.id, "tv", sNum, eNum);
+      } else if (cleanMedia === "movie" && typeof StreamXHistory.getMovieRecord === "function") {
+        existingRec = StreamXHistory.getMovieRecord(item.id);
+      }
+      const existingSavedProv = existingRec && (existingRec.provider || existingRec.server);
+      const shouldPreserveSaved = Boolean(ctx.isFallback && existingSavedProv);
+
+      const provToSave = shouldPreserveSaved ? existingSavedProv : ctx.serverKey;
+      const srvToSave = shouldPreserveSaved ? (existingRec.server || existingSavedProv) : ctx.serverKey;
+      StreamXHistory.recordWatch(item, sNum, eNum, provToSave, null, srvToSave);
+      if (!shouldPreserveSaved && typeof StreamXHistory.confirmProvider === "function") {
+        StreamXHistory.confirmProvider(item.id, cleanMedia, sNum, eNum, ctx.serverKey, ctx.serverKey);
+      }
+    }
+  }
+
+  function _beginProviderConfirmation({ item, media, season, episode, serverKey, frameEl, isFallback = false, graceMs = 1500 }) {
+    _cancelPendingProviderConfirm();
+    if (!item || !serverKey || !frameEl) return;
+    const targetSrc = frameEl.getAttribute("src") || frameEl.src || "";
+    if (!targetSrc || targetSrc === "about:blank") return;
+
+    const ctx = {
+      id: `${Date.now()}_${Math.random()}`,
+      token: _activeProbeToken,
+      item,
+      media: _normalizeMediaGroup(media || item.media),
+      season,
+      episode,
+      serverKey,
+      frame: frameEl,
+      isFallback: Boolean(isFallback),
+      confirmed: false,
+      timer: null,
+      onLoad: null
+    };
+
+    const scheduleStabilize = () => {
+      if (ctx.confirmed || ctx.token !== _activeProbeToken) return;
+      if (ctx.timer) clearTimeout(ctx.timer);
+      const activeSrc = frameEl.getAttribute("src") || frameEl.src || "";
+      if (!activeSrc || activeSrc === "about:blank") return;
+      ctx.timer = setTimeout(() => {
+        if (!ctx.frame || !ctx.frame.isConnected) return;
+        const latestSrc = ctx.frame.getAttribute("src") || ctx.frame.src || "";
+        if (!latestSrc || latestSrc === "about:blank") return;
+        _commitProviderConfirmation(ctx);
+      }, graceMs);
+    };
+
+    ctx.onLoad = scheduleStabilize;
+    frameEl.addEventListener("load", scheduleStabilize, { once: true });
+    _pendingConfirm = ctx;
+  }
+
+  function _confirmPendingBySignal(serverKey) {
+    if (_pendingConfirm && (!_pendingConfirm.serverKey || _pendingConfirm.serverKey === serverKey)) {
+      _commitProviderConfirmation(_pendingConfirm);
+    }
+  }
 
   // ── SVGs ──────────────────────────────────────────────────────────────
   const _VOLUME_X_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
@@ -33,6 +177,11 @@ const Player = (() => {
   // ── macOS Window Minimize & Zoom In/Out Transition ─────────────────────
   function _animateModalZoomIn(modalEl) {
     if (!modalEl || !window._cinejoyOriginCardRect) return;
+    if (window.SpatialUI?.isReducedMotion?.()) {
+      modalEl.style.opacity = "1";
+      modalEl.style.transform = "none";
+      return;
+    }
     const r = window._cinejoyOriginCardRect;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -64,7 +213,7 @@ const Player = (() => {
   }
 
   function _animateModalZoomOut(modalEl, onDone) {
-    if (!modalEl || !window._cinejoyOriginCardRect) {
+    if (!modalEl || !window._cinejoyOriginCardRect || window.SpatialUI?.isReducedMotion?.()) {
       if (onDone) onDone();
       return;
     }
@@ -90,8 +239,9 @@ const Player = (() => {
   }
 
   // ── Open Cinematic Detail Modal ───────────────────────────────────────
-  async function open(item, skipHashPush = false) {
+  async function open(item, skipHashPush = false, openOptions = null) {
     if (!item || !item.id) return;
+    window.SpatialUI?.SpatialModal?.captureTrigger?.();
 
     const myToken = ++_loadToken;
     _item = item;
@@ -103,10 +253,12 @@ const Player = (() => {
     _epSortOrder = "asc";
 
     const cleanMedia = (item.media === "drama" || item.media === "tv") ? "tv" : "movie";
+    const hasExplicitEpisode = Boolean(openOptions && cleanMedia === "tv" && openOptions.season != null && openOptions.episode != null);
+    const wantsAutoPlay = Boolean(openOptions && openOptions.autoPlay);
 
-    // If the exact same title is already open and loaded, avoid redundant reloads
+    // If the exact same title is already open and loaded, avoid redundant reloads unless updating episode/autoplay
     const bg = $("player-modal-bg");
-    if (_details && _details.id === item.id && _details.media === cleanMedia && bg && bg.classList.contains("open")) {
+    if (_details && String(_details.id) === String(item.id) && _details.media === cleanMedia && bg && bg.classList.contains("open") && !hasExplicitEpisode && !wantsAutoPlay) {
       return;
     }
 
@@ -161,14 +313,29 @@ const Player = (() => {
     // Track as recently viewed
     StreamXHistory.recordView(item);
 
-    // Restore last watched episode if TV
+    // Restore requested or last watched episode if TV
     if (cleanMedia === "tv") {
-      const last = StreamXHistory.getLastEpisode(item.id);
-      if (last) {
-        _season = last.season || 1;
-        _episode = last.episode || 1;
+      if (hasExplicitEpisode) {
+        _season = Number(openOptions.season) || 1;
+        _episode = Number(openOptions.episode) || 1;
+      } else {
+        const last = StreamXHistory.getLastEpisode(item.id);
+        if (last) {
+          _season = last.season || 1;
+          _episode = last.episode || 1;
+        }
       }
     }
+
+    // Restore saved provider/server preference for this exact movie/episode
+    _selectedServer = _resolvePreferredServerKey(
+      item,
+      cleanMedia,
+      _season,
+      _episode,
+      openOptions ? (openOptions.provider || openOptions.server) : null
+    );
+    _isFallbackSession = false;
 
     try {
       _details = await TMDB.getDetails(cleanMedia, item.id);
@@ -196,6 +363,15 @@ const Player = (() => {
       }
 
       _renderFull();
+
+      if (wantsAutoPlay) {
+        await watchNow(
+          cleanMedia === "tv" ? _season : undefined,
+          cleanMedia === "tv" ? _episode : undefined,
+          _selectedServer
+        );
+        return;
+      }
 
       // Dynamically mount title's own autoplaying trailer in background if enabled in settings
       const trailersPref = (typeof localStorage !== "undefined" && localStorage.getItem("streamx_trailers")) !== "false";
@@ -291,6 +467,7 @@ const Player = (() => {
           window.location.hash = "#/";
         }
       }
+      window.SpatialUI?.SpatialModal?.restoreTriggerFocus?.();
     };
 
     if (modalEl && window._cinejoyOriginCardRect) {
@@ -393,9 +570,16 @@ const Player = (() => {
   function toggleWatchedStatus() {
     const item = _details || _item;
     if (!item) return;
-    const cleanMedia = (item.media === "drama" || item.media === "tv") ? "tv" : "movie";
+    const cleanMedia = _normalizeMediaGroup(item.media);
+    const sNum = cleanMedia === "tv" ? _season : null;
+    const eNum = cleanMedia === "tv" ? _episode : null;
     if (window.StreamXHistory && typeof StreamXHistory.recordWatch === "function") {
-      StreamXHistory.recordWatch(item, _season, _episode, "nxsha", "default");
+      const existing = cleanMedia === "tv"
+        ? StreamXHistory.getEpisodeRecord?.(item.id, "tv", sNum, eNum)
+        : StreamXHistory.getMovieRecord?.(item.id);
+      const prov = (existing && (existing.provider || existing.server)) || _selectedServer || "nxsha";
+      StreamXHistory.recordWatch(item, sNum, eNum, prov, "default", prov);
+      StreamXHistory.markCompleted?.(item.id, cleanMedia, sNum, eNum);
     }
     const btn = document.getElementById("pm-hero-watched-btn");
     if (btn) btn.classList.toggle("active");
@@ -494,6 +678,12 @@ const Player = (() => {
 
           <!-- Overlaid Content Details in Split Layout -->
           <div class="pm-hero-content pm-hero-split-layout">
+            ${d.poster ? `
+            <div class="pm-floating-poster-wrap">
+              <div class="pm-floating-poster">
+                <img src="${d.poster}" alt="${_esc(d.title)} poster" loading="eager">
+              </div>
+            </div>` : ""}
             <div class="pm-hero-left">
               <h1 class="pm-hero-title">${_esc(d.title)}</h1>
               ${genreNames ? `<div class="pm-hero-genres-row">${_esc(genreNames)}</div>` : ""}
@@ -513,6 +703,10 @@ const Player = (() => {
                 <button class="pm-circle-btn" id="pm-hero-watched-btn" onclick="Player.toggleWatchedStatus()" title="Mark as Watched">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
+                ${d.trailer?.key ? `
+                <button type="button" class="pm-circle-btn pm-circle-trailer" onclick="Player.playDetailTrailer()" title="Watch Trailer" aria-label="Watch Trailer">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none"/></svg>
+                </button>` : ""}
                 <button class="pm-circle-btn pm-circle-sound" id="pm-hero-sound-btn" onclick="Player.toggleSound()" title="Trailer Audio" style="display:none">
                   ${_VOLUME_X_SVG}
                 </button>
@@ -1320,7 +1514,7 @@ const Player = (() => {
   function forceMountServer(serverKey) {
     if (!serverKey) return;
     _selectedServer = serverKey;
-    localStorage.setItem("streamx_server", serverKey);
+    _isFallbackSession = false;
 
     const loader = document.getElementById("cinejoy-watch-loader");
     if (loader) {
@@ -1346,10 +1540,22 @@ const Player = (() => {
       bigFrame.classList.add("player-visible");
       bigFrame.style.setProperty("display", "block", "important");
       const targetUrl = _getSelectedServerUrl(serverKey);
-      _setFrameSourceWithSandbox(bigFrame, targetUrl, serverKey);
+      const mountedFrame = _setFrameSourceWithSandbox(bigFrame, targetUrl, serverKey);
       enterLandscapeFullscreen();
       _renderServerDropdownItems();
       _setupBigPlayerTopBarEvents();
+      const item = _details || _item;
+      if (item) {
+        _beginProviderConfirmation({
+          item,
+          media: _normalizeMediaGroup(item.media),
+          season: _season,
+          episode: _episode,
+          serverKey,
+          frameEl: mountedFrame,
+          isFallback: false
+        });
+      }
     }
   }
 
@@ -1438,14 +1644,16 @@ const Player = (() => {
     return frameEl;
   }
 
-  function switchServer(serverKey) {
+  function switchServer(serverKey, options = {}) {
     if (!serverKey) return;
-    const servers = (typeof window.STREAM_SERVERS !== "undefined" && window.STREAM_SERVERS.length) ? window.STREAM_SERVERS : (typeof STREAM_SERVERS !== "undefined" ? STREAM_SERVERS : []);
+    const servers = _getAvailableStreamServers();
     const target = servers.find(s => s.key === serverKey) || servers[0];
     if (!target) return;
 
+    const isFallback = Boolean(options && options.isFallback);
+    _cancelPendingProviderConfirm();
     _selectedServer = target.key;
-    localStorage.setItem("streamx_server", target.key);
+    _isFallbackSession = isFallback;
 
     const label = document.getElementById("current-server-label");
     if (label) label.textContent = target.label;
@@ -1482,26 +1690,44 @@ const Player = (() => {
     _showBigToast(`Connecting to ${target.label}... Optimizing buffer...`);
     _renderServerDropdownItems();
 
+    const switchToken = ++_activeProbeToken;
     // Wait some time to let stream buffer connect cleanly before switching
     setTimeout(() => {
+      if (switchToken !== _activeProbeToken) return;
       const newUrl = _getSelectedServerUrl(target.key);
+      let mountedFrame = null;
       const bigFrame = document.getElementById("big-stream-frame");
       if (bigFrame && newUrl) {
-        _setFrameSourceWithSandbox(bigFrame, newUrl, target.key);
+        mountedFrame = _setFrameSourceWithSandbox(bigFrame, newUrl, target.key);
       }
 
       const frame = document.getElementById("stream-frame");
       if (frame && newUrl) {
-        _setFrameSourceWithSandbox(frame, newUrl, target.key);
+        const inlineMounted = _setFrameSourceWithSandbox(frame, newUrl, target.key);
+        if (!mountedFrame) mountedFrame = inlineMounted;
       }
 
       _showBigToast(`Playing on ${target.label}`);
       _renderServerDropdownItems();
+
+      const item = _details || _item;
+      if (item && mountedFrame) {
+        _beginProviderConfirmation({
+          item,
+          media: _normalizeMediaGroup(item.media),
+          season: _season,
+          episode: _episode,
+          serverKey: target.key,
+          frameEl: mountedFrame,
+          isFallback
+        });
+      }
     }, 650);
   }
 
   function failoverToNextServer() {
-    const servers = (typeof window.STREAM_SERVERS !== "undefined" && window.STREAM_SERVERS.length) ? window.STREAM_SERVERS : (typeof STREAM_SERVERS !== "undefined" ? STREAM_SERVERS : []);
+    _cancelPendingProviderConfirm();
+    const servers = _getAvailableStreamServers();
     if (!servers.length) return;
     const currentKey = _selectedServer || localStorage.getItem("streamx_server") || "nxsha";
     let idx = servers.findIndex(s => s.key === currentKey);
@@ -1509,7 +1735,7 @@ const Player = (() => {
     const nextIdx = (idx + 1) % servers.length;
     const nextServer = servers[nextIdx];
     _showBigToast(`Playback issue detected. Switching to backup server: ${nextServer.label}...`);
-    switchServer(nextServer.key);
+    switchServer(nextServer.key, { isFallback: true });
   }
 
   // Close dropdown on outside click
@@ -1597,7 +1823,7 @@ const Player = (() => {
   }
 
   // ── Watch Now Action (Triggers Big Full-Viewport Cinema Streaming with Fast Server Fallback Probing) ──
-  async function watchNow(seasonNum, episodeNum, serverKey, forceAnyway = false) {
+  async function watchNow(seasonNum, episodeNum, serverKey, forceAnyway = false, playOptions = {}) {
     if (typeof seasonNum === "number") _season = seasonNum;
     if (typeof episodeNum === "number") _episode = episodeNum;
 
@@ -1649,11 +1875,22 @@ const Player = (() => {
       window.App.stopAllHeroRotations();
     }
 
+    const realAvail = checkMediaAvailability(item);
+
+    // Play short 3D brand bumper before starting playback (only once per active launch; canceled if superseded)
+    if (!playOptions?.skipIntro && !forceAnyway && realAvail.isAvailable !== false && window.CineJoyIntro && typeof window.CineJoyIntro.playPlaybackIntro === "function") {
+      const introRes = await window.CineJoyIntro.playPlaybackIntro({ media: cleanMedia, id: item.id, season: _season, episode: _episode });
+      if (probeToken !== _activeProbeToken || (introRes && introRes.cancelled)) return;
+    }
+
     const servers = (typeof window.STREAM_SERVERS !== "undefined" && window.STREAM_SERVERS.length) ? window.STREAM_SERVERS : (typeof STREAM_SERVERS !== "undefined" ? STREAM_SERVERS : []);
     if (!servers.length) return;
 
-    // Candidate servers to probe in sequence (prioritizing user preferred or requested server)
-    const preferredKey = serverKey || _selectedServer || localStorage.getItem("streamx_server") || (servers[0] && servers[0].key) || "nxsha";
+    // Cancel any unconfirmed provider timer before starting a new stream session
+    _cancelPendingProviderConfirm();
+
+    // Candidate servers to probe in sequence (preferring per-item/per-episode saved server)
+    const preferredKey = _resolvePreferredServerKey(item, cleanMedia, _season, _episode, serverKey);
     const orderedServers = [];
     const prefObj = servers.find(s => s.key === preferredKey);
     if (prefObj) orderedServers.push(prefObj);
@@ -1662,8 +1899,6 @@ const Player = (() => {
         orderedServers.push(s);
       }
     });
-
-    const realAvail = checkMediaAvailability(item);
 
     // 1. Show Animated Pre-Playback Loader with Diagnostic Radar
     const loader = document.getElementById("cinejoy-watch-loader");
@@ -1809,11 +2044,12 @@ const Player = (() => {
       return;
     }
 
-    // Pick first available server from verified list
+    // Pick first available server from verified list (mark fallback if preferredKey failed probe)
     const chosenServer = (availableServers.length > 0) ? availableServers[0] : orderedServers[0];
     const finalKey = chosenServer.key;
+    const isFallbackMount = Boolean(preferredKey && finalKey !== preferredKey);
     _selectedServer = finalKey;
-    localStorage.setItem("streamx_server", finalKey);
+    _isFallbackSession = isFallbackMount;
 
     if (loaderStatus) {
       loaderStatus.textContent = `✓ Connected: ${chosenServer.label} • Optimizing stream buffer...`;
@@ -1868,7 +2104,7 @@ const Player = (() => {
       bigFrame.style.width = "100%";
       bigFrame.style.height = "100%";
       const targetUrl = _getSelectedServerUrl(finalKey);
-      _setFrameSourceWithSandbox(bigFrame, targetUrl, finalKey);
+      const mountedFrame = _setFrameSourceWithSandbox(bigFrame, targetUrl, finalKey);
 
       // Auto Horizontal Landscape & Fullscreen on Play
       enterLandscapeFullscreen();
@@ -1893,6 +2129,16 @@ const Player = (() => {
       _renderSideDrawerContent();
 
       _setupBigPlayerTopBarEvents();
+
+      _beginProviderConfirmation({
+        item,
+        media: cleanMedia,
+        season: _season,
+        episode: _episode,
+        serverKey: finalKey,
+        frameEl: mountedFrame,
+        isFallback: isFallbackMount
+      });
     }
 
     // Update active highlight on episode cards if modal is behind
@@ -1901,8 +2147,6 @@ const Player = (() => {
       const targetCard = document.getElementById(`pm-ep-card-${_episode}`);
       if (targetCard) targetCard.classList.add("active");
     }
-
-    _onStreamClick(finalKey);
   }
 
   let _bigHlsInstance = null;
@@ -2018,6 +2262,11 @@ const Player = (() => {
 
   function exitBigWatch(skipHistory = false) {
     _activeProbeToken++; // Abort any running probe loop immediately
+    if (window.CineJoyIntro && typeof window.CineJoyIntro.cancel === "function") {
+      window.CineJoyIntro.cancel("playback");
+    }
+    _cancelPendingProviderConfirm();
+    _isFallbackSession = false;
     cancelNextEpisode();
     toggleSideServerDrawer(false);
     document.body.classList.remove("big-player-active");
@@ -2282,7 +2531,10 @@ const Player = (() => {
     if (btn) btn.classList.toggle("active");
     _currentEpisodes.forEach(ep => {
       if (window.StreamXHistory && typeof StreamXHistory.recordWatch === "function") {
-        StreamXHistory.recordWatch(item, _season, ep.episode_number, "nxsha", "default");
+        const existing = StreamXHistory.getEpisodeRecord?.(item.id, "tv", _season, ep.episode_number);
+        const prov = (existing && (existing.provider || existing.server)) || _selectedServer || "nxsha";
+        StreamXHistory.recordWatch(item, _season, ep.episode_number, prov, "default", prov);
+        StreamXHistory.markCompleted?.(item.id, "tv", _season, ep.episode_number);
       }
     });
     if (typeof _showBigToast === "function") {
@@ -2964,18 +3216,18 @@ const Player = (() => {
   function _onStreamClick(serverKey) {
     if (!_details && !_item) return;
     const item = _details || _item;
-    StreamXHistory.recordWatch(
-      item,
-      item.media === "tv" ? _season : null,
-      item.media === "tv" ? _episode : null
-    );
+    const cleanMedia = _normalizeMediaGroup(item.media);
+    const srv = serverKey || _selectedServer || "nxsha";
+    const sNum = cleanMedia === "tv" ? _season : null;
+    const eNum = cleanMedia === "tv" ? _episode : null;
+    StreamXHistory.recordWatch(item, sNum, eNum, srv, null, srv);
   }
 
-  let _selectedServer = "nxsha";
-  localStorage.setItem("streamx_provider", "nxsha");
-  localStorage.setItem("streamx_server", "nxsha");
-  localStorage.removeItem("streamx_nano_subserver");
-  localStorage.removeItem("streamx_nxsha_server");
+  let _selectedServer = (typeof localStorage !== "undefined" && (localStorage.getItem("streamx_default_server") || localStorage.getItem("streamx_server"))) || "nxsha";
+  if (typeof localStorage !== "undefined") {
+    localStorage.removeItem("streamx_nano_subserver");
+    localStorage.removeItem("streamx_nxsha_server");
+  }
 
   function _getApiBase() {
     const base = typeof getStreamXBackendUrl === "function" ? getStreamXBackendUrl() : "http://127.0.0.1:3000";
@@ -3043,9 +3295,9 @@ const Player = (() => {
   }
 
   async function onProviderChange(providerKey = "nxsha", options = {}) {
+    _cancelPendingProviderConfirm();
     _selectedServer = providerKey || "nxsha";
-    localStorage.setItem("streamx_provider", _selectedServer);
-    localStorage.setItem("streamx_server", _selectedServer);
+    _isFallbackSession = Boolean(options && options.isFallback);
 
     const container = document.getElementById("pm-stream-servers-container");
     if (container) {
@@ -3061,8 +3313,9 @@ const Player = (() => {
 
     const finalEmbedUrl = _getSelectedServerUrl(_selectedServer);
     const frame = document.getElementById("stream-frame");
+    let mountedFrame = null;
     if (frame) {
-      _setFrameSourceWithSandbox(frame, finalEmbedUrl, _selectedServer);
+      mountedFrame = _setFrameSourceWithSandbox(frame, finalEmbedUrl, _selectedServer);
     } else {
       const sandboxMarkup = _getSandboxAttr(_selectedServer);
       wrap.innerHTML = `
@@ -3092,9 +3345,21 @@ const Player = (() => {
           src="${_esc(finalEmbedUrl || "")}">
         </iframe>
       `;
+      mountedFrame = document.getElementById("stream-frame");
     }
 
-    _onStreamClick(_selectedServer);
+    const item = _details || _item;
+    if (item && mountedFrame) {
+      _beginProviderConfirmation({
+        item,
+        media: _normalizeMediaGroup(item.media),
+        season: _season,
+        episode: _episode,
+        serverKey: _selectedServer,
+        frameEl: mountedFrame,
+        isFallback: _isFallbackSession
+      });
+    }
   }
 
   async function loadServer(event, url, serverKey) {
@@ -3105,15 +3370,68 @@ const Player = (() => {
     return onProviderChange(_selectedServer);
   }
 
+  function _getExpectedServerOrigin(serverKey) {
+    try {
+      const u = _getSelectedServerUrl(serverKey);
+      return u ? new URL(u).origin : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function _isEventFromActiveEmbed(event) {
+    const bigFrame = document.getElementById("big-stream-frame");
+    const inlineFrame = document.getElementById("stream-frame");
+    const matchesSource = Boolean(
+      (bigFrame && bigFrame.contentWindow && event.source === bigFrame.contentWindow) ||
+      (inlineFrame && inlineFrame.contentWindow && event.source === inlineFrame.contentWindow)
+    );
+    if (!matchesSource) return false;
+    const expectedOrigin = _getExpectedServerOrigin(_selectedServer);
+    if (!expectedOrigin || !event.origin) return true;
+    return event.origin === expectedOrigin || event.origin === window.location.origin;
+  }
+
+  function _recordEmbedProgress(item, cur, dur, force = false) {
+    if (!item || item.id == null || typeof StreamXHistory === "undefined") return;
+    const cNum = Number(cur);
+    const dNum = Number(dur);
+    if (!isFinite(cNum) || cNum <= 0 || !isFinite(dNum) || dNum <= 0) return;
+
+    const now = Date.now();
+    if (!force && now - _lastEmbedProgressSaveMs < 3000) return;
+    _lastEmbedProgressSaveMs = now;
+
+    const cleanMedia = _normalizeMediaGroup(item.media);
+    const sNum = cleanMedia === "tv" ? _season : null;
+    const eNum = cleanMedia === "tv" ? _episode : null;
+    _confirmPendingBySignal(_selectedServer);
+
+    const provArg = _isFallbackSession ? null : _selectedServer;
+    const srvArg = _isFallbackSession ? null : _selectedServer;
+    let updated = StreamXHistory.updateProgress?.(item.id, cleanMedia, cNum, dNum, sNum, eNum, provArg, null, srvArg);
+    if (!updated && !_isFallbackSession && typeof StreamXHistory.recordWatch === "function") {
+      StreamXHistory.recordWatch(item, sNum, eNum, _selectedServer, null, _selectedServer);
+      StreamXHistory.updateProgress?.(item.id, cleanMedia, cNum, dNum, sNum, eNum, _selectedServer, null, _selectedServer);
+    }
+  }
+
   window.addEventListener("message", (event) => {
     try {
+      if (!_isEventFromActiveEmbed(event)) return;
       const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
-      if (!data) return;
-      const evt = (data.event || data.type || data.action || "").toLowerCase();
+      if (!data || typeof data !== "object") return;
+      const evt = String(data.event || data.type || data.action || "").toLowerCase();
+      const item = _details || _item;
 
-      // Auto-next episode for episodic titles
+      // Auto-next episode / completion for movies and episodic titles
       if (evt === "ended" || evt === "autonext" || evt === "video_ended" || evt === "player_ended" || evt === "cinesrc:ended" || evt === "cinesrc:nextepisode") {
-        if (_details && (_details.media === "tv" || _details.media === "anime")) {
+        if (item && item.id != null && typeof StreamXHistory !== "undefined") {
+          const cleanMedia = _normalizeMediaGroup(item.media);
+          _confirmPendingBySignal(_selectedServer);
+          StreamXHistory.markCompleted?.(item.id, cleanMedia, cleanMedia === "tv" ? _season : null, cleanMedia === "tv" ? _episode : null);
+        }
+        if (_details && (_details.media === "tv" || _details.media === "drama" || _details.media === "anime")) {
           playNextEpisode();
         }
       }
@@ -3125,6 +3443,7 @@ const Player = (() => {
 
       // Viduki, CineSrc & Multi-server failover triggers
       if (evt === "viduki:all-servers-failed" || evt === "all-servers-failed" || evt === "player_error" || evt === "cinesrc:error") {
+        _cancelPendingProviderConfirm();
         console.warn("[Player] Multi-server failure reported by embed (" + (data.stage || evt) + "). Failing over...");
         failoverToNextServer();
       }
@@ -3133,11 +3452,10 @@ const Player = (() => {
       if ((data.type === "MEDIA_DATA" || evt === "media_data") && data.data) {
         try {
           localStorage.setItem("vidukinet-Progress", JSON.stringify(data.data));
-          const item = _details || _item;
           if (item && item.id && data.data[item.id]) {
             const prog = data.data[item.id].progress;
-            if (prog && prog.watched && prog.duration && typeof StreamXHistory !== "undefined") {
-              StreamXHistory.recordProgress?.(item, prog.watched, prog.duration);
+            if (prog && prog.watched && prog.duration) {
+              _recordEmbedProgress(item, prog.watched, prog.duration);
             }
           }
         } catch (_) {}
@@ -3145,11 +3463,10 @@ const Player = (() => {
 
       // Progress updates (Vidy / VidRift / CineSrc)
       if (evt === "timeupdate" || evt === "vidrift:progress" || evt === "cinesrc:timeupdate") {
-        const item = _details || _item;
         const cur = data.currentTime ?? (data.data && data.data.currentTime) ?? data.t;
         const dur = data.duration ?? (data.data && data.data.duration);
-        if (item && cur && dur && typeof StreamXHistory !== "undefined") {
-          StreamXHistory.recordProgress?.(item, cur, dur);
+        if (item && cur && dur) {
+          _recordEmbedProgress(item, cur, dur);
         }
       }
     } catch { }
@@ -3176,6 +3493,14 @@ const Player = (() => {
         if (topHdr) topHdr.classList.add("header-hidden-detail");
         if (bigTitle) bigTitle.textContent = item.title || "Official Trailer";
         if (bigSubtitle) bigSubtitle.textContent = "Official YouTube Trailer";
+        const bigVideo = document.getElementById("big-video-player");
+        if (bigVideo) {
+          bigVideo.pause();
+          bigVideo.classList.remove("player-visible");
+          bigVideo.style.setProperty("display", "none", "important");
+        }
+        bigFrame.classList.add("player-visible");
+        bigFrame.style.setProperty("display", "block", "important");
         bigFrame.removeAttribute("sandbox");
         bigFrame.src = `https://www.youtube-nocookie.com/embed/${trailerKey}?autoplay=1&rel=0`;
         _setupBigPlayerTopBarEvents();

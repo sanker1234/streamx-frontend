@@ -40,6 +40,10 @@ const UniversalPlayer = (() => {
   let _boundKeyHandler = null;
   let _config = null; // retained for retry/onRetry hooks
   let _sourceIndex = 0; // quality-source fallback probe (direct streams)
+  let _hasRestoredPosition = false;
+  let _lastHistorySaveMs = 0;
+  let _lastResumeKeySaveMs = 0;
+  let _confirmedInit = false;
 
   // Aspect ratio presets
   const ASPECT_MODES = ["contain", "cover", "stretch", "original"];
@@ -55,6 +59,10 @@ const UniversalPlayer = (() => {
 
     _config = config;
     _sourceIndex = 0; // each mount starts with the best quality
+    _hasRestoredPosition = false;
+    _lastHistorySaveMs = 0;
+    _lastResumeKeySaveMs = 0;
+    _confirmedInit = false;
 
     _resumeKey = config.mediaId
       ? `streamx_pos_${config.mediaType || "media"}_${config.mediaId}_${config.season || 1}_${config.episode || 1}`
@@ -228,14 +236,32 @@ const UniversalPlayer = (() => {
     _video.addEventListener("playing", () => {
       _setLoading(false);
       _updatePlayButton(true);
+      _confirmHistoryInit();
     });
-    _video.addEventListener("pause", () => _updatePlayButton(false));
+    _video.addEventListener("pause", () => {
+      _updatePlayButton(false);
+      if (_video && _video.duration > 0 && _video.currentTime > 0) {
+        _syncHistoryProgress(_video.currentTime, _video.duration, true);
+      }
+    });
     // Dead-source recovery: any sign of life dismisses the stall watchdog
     // until the next start-stall (the waiting listener re-arms).
     _video.addEventListener("canplay", () => _clearStallWatchdog());
-    _video.addEventListener("loadedmetadata", () => _clearStallWatchdog());
+    _video.addEventListener("loadedmetadata", () => {
+      _clearStallWatchdog();
+      _confirmHistoryInit();
+    });
     _video.addEventListener("ended", () => {
       _updatePlayButton(false);
+      if (_config && _config.mediaId && typeof window.StreamXHistory !== "undefined" && typeof window.StreamXHistory.markCompleted === "function") {
+        window.StreamXHistory.markCompleted(
+          _config.mediaId,
+          _config.mediaType || "movie",
+          _config.season ?? null,
+          _config.episode ?? null,
+          _config.audio || null
+        );
+      }
       // Auto-trigger next episode if available in parent controller
       if (window.Player && typeof window.Player.playNextEpisode === "function") {
         window.Player.playNextEpisode();
@@ -1371,9 +1397,45 @@ const UniversalPlayer = (() => {
     if (handle) handle.style.left = `${pct}%`;
     if (timeDisp) timeDisp.textContent = `${_fmtTime(cur)} / ${_fmtTime(dur)}`;
 
-    // Debounced persist position
-    if (_resumeKey && Math.floor(cur) % 5 === 0) {
+    // Debounced persist position (local key + centralized StreamXHistory)
+    const now = Date.now();
+    if (_resumeKey && now - _lastResumeKeySaveMs >= 4000) {
+      _lastResumeKeySaveMs = now;
       localStorage.setItem(_resumeKey, Math.floor(cur));
+    }
+    _syncHistoryProgress(cur, dur, false);
+  }
+
+  function _confirmHistoryInit() {
+    if (_confirmedInit || !_config) return;
+    _confirmedInit = true;
+    if (typeof _config.onProviderReady === "function") {
+      try {
+        _config.onProviderReady(_config.provider || null, _config.server || null);
+      } catch (_) {}
+    }
+  }
+
+  function _syncHistoryProgress(cur, dur, force = false) {
+    if (!_config || !_config.mediaId) return;
+    if (!isFinite(cur) || !isFinite(dur) || dur <= 0) return;
+    const now = Date.now();
+    if (!force && now - _lastHistorySaveMs < 4000) return;
+    _lastHistorySaveMs = now;
+    if (typeof window.StreamXHistory !== "undefined" && typeof window.StreamXHistory.updateProgress === "function") {
+      const prov = _config.isFallback ? null : (_config.provider || null);
+      const srv = _config.isFallback ? null : (_config.server || null);
+      window.StreamXHistory.updateProgress(
+        _config.mediaId,
+        _config.mediaType || "movie",
+        cur,
+        dur,
+        _config.season ?? null,
+        _config.episode ?? null,
+        prov,
+        _config.audio || null,
+        srv
+      );
     }
   }
 
@@ -1513,14 +1575,46 @@ const UniversalPlayer = (() => {
   }
 
   function _restorePlaybackPosition() {
-    if (!_resumeKey || !_video) return;
-    const saved = localStorage.getItem(_resumeKey);
-    if (saved) {
-      const pos = parseFloat(saved);
-      if (pos > 10 && (!pos.duration || pos < pos.duration - 30)) {
+    if (!_video || _hasRestoredPosition) return;
+    try {
+      if (localStorage.getItem("streamx_resume_playback") === "false") {
+        _hasRestoredPosition = true;
+        return;
+      }
+    } catch (_) {}
+
+    if (_video.readyState < 1) {
+      _video.addEventListener("loadedmetadata", _restorePlaybackPosition, { once: true });
+      return;
+    }
+
+    let pos = 0;
+    if (_config && isFinite(_config.startTime) && _config.startTime > 5) {
+      pos = Number(_config.startTime);
+    } else if (_config && _config.mediaId && typeof window.StreamXHistory !== "undefined" && typeof window.StreamXHistory.getProgress === "function") {
+      const rec = window.StreamXHistory.getProgress(
+        _config.mediaId,
+        _config.mediaType || "movie",
+        _config.season ?? null,
+        _config.episode ?? null,
+        _config.audio || null
+      );
+      if (rec && !rec.completed && rec.progress > 5) {
+        pos = Number(rec.progress);
+      }
+    }
+    if ((!pos || pos <= 5) && _resumeKey) {
+      const saved = localStorage.getItem(_resumeKey);
+      if (saved) pos = parseFloat(saved);
+    }
+
+    _hasRestoredPosition = true;
+    const dur = (isFinite(_video.duration) && _video.duration > 0) ? _video.duration : 0;
+    if (isFinite(pos) && pos > 5 && (!dur || pos < dur - 15)) {
+      try {
         _video.currentTime = pos;
         _showToast(`Resumed from ${_fmtTime(pos)}`);
-      }
+      } catch (_) {}
     }
   }
 
@@ -1590,6 +1684,9 @@ const UniversalPlayer = (() => {
     }
 
     if (_video) {
+      if (_video.duration > 0 && _video.currentTime > 0) {
+        _syncHistoryProgress(_video.currentTime, _video.duration, true);
+      }
       _video.pause();
       _video.removeAttribute("src");
       _video.load();
@@ -1604,6 +1701,10 @@ const UniversalPlayer = (() => {
     _config = null;
     _activeMenu = null;
     _isLongPressing = false;
+    _hasRestoredPosition = false;
+    _lastHistorySaveMs = 0;
+    _lastResumeKeySaveMs = 0;
+    _confirmedInit = false;
   }
 
   return {

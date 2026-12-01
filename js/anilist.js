@@ -5,7 +5,18 @@
 
 const Anilist = (() => {
   const _cache = new Map();
+  const _inFlight = new Map();
   const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+  const MAX_CACHE_ENTRIES = 120;
+
+  function _cacheSet(key, data) {
+    if (_cache.has(key)) _cache.delete(key);
+    _cache.set(key, { data, ts: Date.now() });
+    if (_cache.size > MAX_CACHE_ENTRIES) {
+      const oldestKey = _cache.keys().next().value;
+      if (oldestKey !== undefined) _cache.delete(oldestKey);
+    }
+  }
 
   function _getApiBase() {
     const base = typeof getStreamXBackendUrl === "function" ? getStreamXBackendUrl() : "http://127.0.0.1:3000";
@@ -25,46 +36,61 @@ const Anilist = (() => {
     const cached = _cache.get(cacheKey);
 
     if (cached && Date.now() - cached.ts < CACHE_TTL) {
+      _cache.delete(cacheKey);
+      _cache.set(cacheKey, cached);
       return cached.data;
     }
 
-    // Attempt 1: Fetch with 7s timeout
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 7000);
-      const res = await fetch(url, { signal: ctrl.signal });
-      clearTimeout(t);
+    if (_inFlight.has(cacheKey)) {
+      return _inFlight.get(cacheKey);
+    }
 
-      if (res.ok) {
-        const data = await res.json();
-        _cache.set(cacheKey, { data, ts: Date.now() });
-        return data;
-      }
-      throw new Error(`AniList Backend HTTP ${res.status}`);
-    } catch (err) {
-      console.warn(`[AniList] Primary fetch to ${url.pathname} failed (${err.message}). Trying failover...`);
+    const runner = (async () => {
+      // Attempt 1: Fetch with 7s timeout
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 7000);
+        const res = await fetch(url, { signal: ctrl.signal });
+        clearTimeout(t);
 
-      // Attempt 2: Failover to alternate backend if available
-      const altBase = window.handleBackendFailover ? window.handleBackendFailover(primaryBase) : null;
-      if (altBase && `${altBase}/api/anime` !== primaryBase) {
-        try {
-          const altUrl = new URL(`${altBase}/api/anime${endpoint}`);
-          url.searchParams.forEach((v, k) => altUrl.searchParams.set(k, v));
-          const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 7000);
-          const res = await fetch(altUrl, { signal: ctrl.signal });
-          clearTimeout(t);
-          if (res.ok) {
-            const data = await res.json();
-            _cache.set(cacheKey, { data, ts: Date.now() });
-            return data;
-          }
-        } catch (altErr) {
-          console.warn("[AniList] Failover backend also failed:", altErr.message);
+        if (res.ok) {
+          const data = await res.json();
+          _cacheSet(cacheKey, data);
+          return data;
         }
-      }
+        throw new Error(`AniList Backend HTTP ${res.status}`);
+      } catch (err) {
+        console.warn(`[AniList] Primary fetch to ${url.pathname} failed (${err.message}). Trying failover...`);
 
-      throw err;
+        // Attempt 2: Failover to alternate backend if available
+        const altBase = window.handleBackendFailover ? window.handleBackendFailover(primaryBase) : null;
+        if (altBase && `${altBase}/api/anime` !== primaryBase) {
+          try {
+            const altUrl = new URL(`${altBase}/api/anime${endpoint}`);
+            url.searchParams.forEach((v, k) => altUrl.searchParams.set(k, v));
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 7000);
+            const res = await fetch(altUrl, { signal: ctrl.signal });
+            clearTimeout(t);
+            if (res.ok) {
+              const data = await res.json();
+              _cacheSet(cacheKey, data);
+              return data;
+            }
+          } catch (altErr) {
+            console.warn("[AniList] Failover backend also failed:", altErr.message);
+          }
+        }
+
+        throw err;
+      }
+    })();
+
+    _inFlight.set(cacheKey, runner);
+    try {
+      return await runner;
+    } finally {
+      _inFlight.delete(cacheKey);
     }
   }
 

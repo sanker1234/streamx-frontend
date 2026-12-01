@@ -105,9 +105,20 @@ const App = (() => {
       document.body.prepend(warningBanner);
     }
 
-    // Apply visual preferences theme preset
+    // Apply visual preferences theme preset & reduced motion on boot
     if (_activeTheme !== "default") {
       document.body.classList.add(`theme-${_activeTheme}`);
+    }
+    if (localStorage.getItem("streamx_reduce_motion") === "true") {
+      document.documentElement.setAttribute("data-reduce-motion", "true");
+      document.body.classList.add("reduce-motion");
+    }
+
+    // Launch full 3D startup intro once per browser session while homepage loads behind it
+    if (window.CineJoyIntro && typeof window.CineJoyIntro.playStartupIntro === "function") {
+      window.CineJoyIntro.playStartupIntro();
+    } else {
+      document.documentElement.classList.remove("cj-startup-pending");
     }
 
     // Sync sidebar collapse state styling layout
@@ -1085,6 +1096,43 @@ const App = (() => {
   })();
 
   // ── Hero banner (General Entertainment: Movies / Series / Dramas) ─────────
+  let _preloadedHeroHref = "";
+  let _initialHeroTrailerDeferred = false;
+
+  function _prioritizeHeroImage(url) {
+    if (!url || _preloadedHeroHref === url) return;
+    _preloadedHeroHref = url;
+    let link = document.getElementById("hero-preload-link");
+    if (!link) {
+      link = document.createElement("link");
+      link.id = "hero-preload-link";
+      link.rel = "preload";
+      link.as = "image";
+      link.setAttribute("fetchpriority", "high");
+      link.href = url;
+      document.head.appendChild(link);
+    } else {
+      link.href = url;
+    }
+  }
+
+  function _preloadNextHeroImage(items, currentIdx) {
+    if (!items || items.length < 2) return;
+    const nextItem = items[(currentIdx + 1) % items.length];
+    const nextUrl = nextItem?.backdrop || nextItem?.poster_lg || nextItem?.poster || "";
+    if (!nextUrl) return;
+    const run = () => {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = nextUrl;
+    };
+    if ("requestIdleCallback" in window) {
+      requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      setTimeout(run, 300);
+    }
+  }
+
   async function _loadHero() {
     try {
       const data = await TMDB.getTrending("all", "week");
@@ -1096,7 +1144,8 @@ const App = (() => {
       _startHeroRotation();
       const hero = document.getElementById("hero");
 
-      if (hero) {
+      if (hero && !hero._hoverTimerBound) {
+        hero._hoverTimerBound = true;
         hero.addEventListener("mouseenter", () => {
           clearInterval(_heroTimer);
         });
@@ -1153,7 +1202,14 @@ const App = (() => {
       ? item.rating.toFixed(1) : null;
 
     const backdropImg = item.backdrop || item.poster_lg || item.poster || "";
+    _prioritizeHeroImage(backdropImg);
     _updateAmbientBleed(backdropImg);
+    hero.classList.remove("hero-slide-entering");
+    void hero.offsetWidth;
+    if (!window.SpatialUI?.isReducedMotion?.()) {
+      hero.classList.add("hero-slide-entering");
+    }
+    const isHeroPaused = Boolean(window.SpatialUI?.SpatialHero?.isPaused?.());
     hero.innerHTML = `
       <div class="hero-backdrop" style="background-image: url('${backdropImg}')"></div>
       <div class="hero-video-layer" id="hero-video-layer"></div>
@@ -1162,9 +1218,9 @@ const App = (() => {
       <div class="hero-content">
         <h1 class="hero-title">${_esc(item.title)}</h1>
         <div class="hero-meta-bar">
-          ${ratingVal ? `<span class="hero-meta-item hero-meta-rating">★ ${ratingVal}/10</span>` : ""}
-          ${item.year ? `<span class="hero-meta-item hero-meta-year">📅 ${item.year}</span>` : ""}
-          <span class="hero-meta-item hero-meta-genre">🔍 ${_esc(genreNames || (item.media === "movie" ? "Movie" : "Series"))}</span>
+          ${ratingVal ? `<span class="hero-meta-item hero-meta-rating"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg> ${ratingVal}/10</span>` : ""}
+          ${item.year ? `<span class="hero-meta-item hero-meta-year"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${item.year}</span>` : ""}
+          <span class="hero-meta-item hero-meta-genre"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"/></svg> ${_esc(genreNames || (item.media === "movie" ? "Movie" : "Series"))}</span>
         </div>
         <p class="hero-overview">${_esc(item.overview.slice(0, 300))}${item.overview.length > 300 ? "…" : ""}</p>
         <div class="hero-btns">
@@ -1197,17 +1253,39 @@ const App = (() => {
       <button class="hero-nav-arrow hero-nav-next" onclick="App.nextHero()" aria-label="Next Featured Slide" title="Next Slide">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </button>
-      <div class="hero-dots">
-        ${_heroItems.map((_, i) =>
-          `<button class="hero-dot${i === _heroIdx ? " active" : ""}"
-            onclick="App.goHero(${i})" aria-label="Go to slide ${i + 1}">
-          </button>`).join("")}
+      <div class="hero-slide-hud">
+        <button type="button" class="hero-pause-btn" onclick="SpatialUI.SpatialHero.togglePause()" aria-label="${isHeroPaused ? 'Resume featured slides' : 'Pause featured slides'}" title="${isHeroPaused ? 'Resume featured slides' : 'Pause featured slides'}">
+          ${isHeroPaused
+            ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`
+            : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`}
+        </button>
+        <div class="hero-dots">
+          ${_heroItems.map((_, i) =>
+            `<button class="hero-dot${i === _heroIdx ? " active" : ""}"
+              onclick="App.goHero(${i})" aria-label="Go to slide ${i + 1}">
+            </button>`).join("")}
+        </div>
       </div>`;
 
     _setupHeroTouch(hero, prevHero, nextHero);
+    _preloadNextHeroImage(_heroItems, _heroIdx);
 
-    // Resolve and mount trailer for this specific item
-    HeroTrailerController.loadTrailerForItem("general", item);
+    // Defer initial trailer embed until after LCP paint so YouTube widget doesn't compete with initial load
+    if (!_initialHeroTrailerDeferred) {
+      _initialHeroTrailerDeferred = true;
+      const mountTrailer = () => {
+        if (_heroItems[_heroIdx]?.id === item.id && _currentPage === "home") {
+          HeroTrailerController.loadTrailerForItem("general", item);
+        }
+      };
+      if ("requestIdleCallback" in window) {
+        requestIdleCallback(mountTrailer, { timeout: 900 });
+      } else {
+        setTimeout(mountTrailer, 350);
+      }
+    } else {
+      HeroTrailerController.loadTrailerForItem("general", item);
+    }
   }
 
   let _touchStartX = 0;
@@ -1302,6 +1380,7 @@ const App = (() => {
         (window.HeroTrailerController && window.HeroTrailerController.isFullPlayerActive())) {
       return;
     }
+    if (window.SpatialUI?.SpatialHero?.isPaused?.()) return;
     if (!HeroTrailerController.isMuted("general")) return; // Pause rotation while user is listening
     _heroTimer = setInterval(() => {
       if (document.body.classList.contains("big-player-active") ||
@@ -1376,7 +1455,14 @@ const App = (() => {
       ? item.rating.toFixed(1) : null;
 
     const backdropImg = item.backdrop || item.poster_lg || item.poster || "";
+    _prioritizeHeroImage(backdropImg);
     _updateAmbientBleed(backdropImg);
+    hero.classList.remove("hero-slide-entering");
+    void hero.offsetWidth;
+    if (!window.SpatialUI?.isReducedMotion?.()) {
+      hero.classList.add("hero-slide-entering");
+    }
+    const isHeroPaused = Boolean(window.SpatialUI?.SpatialHero?.isPaused?.());
     hero.innerHTML = `
       <div class="hero-backdrop" style="background-image: url('${backdropImg}')"></div>
       <div class="hero-video-layer" id="anime-hero-video-layer"></div>
@@ -1385,9 +1471,9 @@ const App = (() => {
       <div class="hero-content anime-hero-content">
         <h1 class="hero-title">${_esc(item.title)}</h1>
         <div class="hero-meta-bar">
-          ${ratingVal ? `<span class="hero-meta-item hero-meta-rating">★ ${ratingVal}/10</span>` : ""}
-          ${item.year ? `<span class="hero-meta-item hero-meta-year">📅 ${item.year}</span>` : ""}
-          <span class="hero-meta-item hero-meta-genre">🔍 ${_esc(genreNames || badgeLabel)}</span>
+          ${ratingVal ? `<span class="hero-meta-item hero-meta-rating"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg> ${ratingVal}/10</span>` : ""}
+          ${item.year ? `<span class="hero-meta-item hero-meta-year"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${item.year}</span>` : ""}
+          <span class="hero-meta-item hero-meta-genre"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1z"/></svg> ${_esc(genreNames || badgeLabel)}</span>
           ${item.episodes ? `<span class="hero-meta-item hero-meta-ep">${item.episodes} EPS</span>` : ""}
         </div>
         <p class="hero-overview">${_esc(item.overview.slice(0, 300))}${item.overview.length > 300 ? "…" : ""}</p>
@@ -1421,14 +1507,22 @@ const App = (() => {
       <button class="hero-nav-arrow hero-nav-next" onclick="App.nextAnimeHero()" aria-label="Next Featured Anime Slide" title="Next Slide">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
       </button>
-      <div class="hero-dots">
-        ${_animeHeroItems.map((_, i) =>
-          `<button class="hero-dot${i === _animeHeroIdx ? " active" : ""}"
-            onclick="App.goAnimeHero(${i})" aria-label="Go to anime slide ${i + 1}">
-          </button>`).join("")}
+      <div class="hero-slide-hud">
+        <button type="button" class="hero-pause-btn" onclick="SpatialUI.SpatialHero.togglePause()" aria-label="${isHeroPaused ? 'Resume featured slides' : 'Pause featured slides'}" title="${isHeroPaused ? 'Resume featured slides' : 'Pause featured slides'}">
+          ${isHeroPaused
+            ? `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`
+            : `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>`}
+        </button>
+        <div class="hero-dots">
+          ${_animeHeroItems.map((_, i) =>
+            `<button class="hero-dot${i === _animeHeroIdx ? " active" : ""}"
+              onclick="App.goAnimeHero(${i})" aria-label="Go to anime slide ${i + 1}">
+            </button>`).join("")}
+        </div>
       </div>`;
 
     _setupHeroTouch(hero, prevAnimeHero, nextAnimeHero);
+    _preloadNextHeroImage(_animeHeroItems, _animeHeroIdx);
 
     // Resolve and mount trailer for this specific anime/donghua item
     HeroTrailerController.loadTrailerForItem("anime", item);
@@ -1446,6 +1540,7 @@ const App = (() => {
         (window.HeroTrailerController && window.HeroTrailerController.isFullPlayerActive())) {
       return;
     }
+    if (window.SpatialUI?.SpatialHero?.isPaused?.()) return;
     if (!HeroTrailerController.isMuted("anime")) return; // Pause rotation while user is listening
     _animeHeroTimer = setInterval(() => {
       if (document.body.classList.contains("big-player-active") ||
@@ -1565,21 +1660,21 @@ const App = (() => {
   async function _loadGeneralHomeContent() {
     if (_generalHomeLoaded) return;
     _generalHomeLoaded = true;
-    await Promise.all([
-      _loadHero(),
-      _renderHomeRows(),
-      _renderStreamingPlatformSection()
-    ]);
+    const heroPromise = _loadHero().finally(() => { _dismissLoader(); });
+    const rowsPromise = _renderHomeRows();
+    const platformPromise = _renderStreamingPlatformSection();
+    await heroPromise;
+    Promise.all([rowsPromise, platformPromise]).catch(() => {});
   }
 
   // Load dedicated Anime & Donghua page content
   async function _loadAnimePageContent() {
     if (_animeHomeLoaded) return;
     _animeHomeLoaded = true;
-    await Promise.all([
-      _loadAnimeHero(),
-      _renderAnimeHomeRows()
-    ]);
+    const heroPromise = _loadAnimeHero().finally(() => { _dismissLoader(); });
+    const rowsPromise = _renderAnimeHomeRows();
+    await heroPromise;
+    rowsPromise.catch(() => {});
   }
 
   // Backward compatibility fallback
@@ -1626,6 +1721,9 @@ const App = (() => {
   function _dismissLoader() {
     if (_loaderDismissed) return;
     _loaderDismissed = true;
+    if (!window.CineJoyIntro || typeof window.CineJoyIntro.isActive !== "function" || !window.CineJoyIntro.isActive()) {
+      document.documentElement.classList.remove("cj-startup-pending");
+    }
     const loader = document.getElementById("cinejoy-loader");
     if (!loader) return;
     loader.classList.add("loaded");
@@ -1828,6 +1926,8 @@ const App = (() => {
     `).join("");
   }
 
+  let _platformAbortCtrl = null;
+
   async function _loadPlatformContent(platformId) {
     const rail = document.getElementById("platform-cards-rail");
     if (!rail) return;
@@ -1842,6 +1942,12 @@ const App = (() => {
       return;
     }
 
+    // Cancel any stale in-flight platform fetch when user switches platforms quickly
+    if (_platformAbortCtrl) {
+      try { _platformAbortCtrl.abort(); } catch (_) {}
+    }
+    _platformAbortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+
     // Render skeleton loaders while fetching
     rail.innerHTML = _renderPlatformSkeletons();
 
@@ -1852,7 +1958,8 @@ const App = (() => {
         mediaType: "all",
         region: "US",
         sortBy: "popularity.desc",
-        page: 1
+        page: 1,
+        signal: _platformAbortCtrl?.signal || null
       });
 
       if (thisToken !== _platformFetchToken) return;
@@ -1860,7 +1967,7 @@ const App = (() => {
       _platformCache.set(platformId, data);
       _displayPlatformCards(data);
     } catch (err) {
-      if (thisToken !== _platformFetchToken) return;
+      if (err?.name === "AbortError" || thisToken !== _platformFetchToken) return;
       console.warn(`[Platform] Error fetching titles for ${platform.name}:`, err);
       rail.innerHTML = `
         <div class="platform-empty-state">
@@ -1895,7 +2002,7 @@ const App = (() => {
     }
 
     rail.innerHTML = items.map((item, idx) => {
-      const backdrop = item.backdrop || item.poster || "";
+      const backdrop = item.backdrop_sm || item.backdrop || item.poster || "";
       const rating = item.rating > 0 ? item.rating.toFixed(1) : null;
       const mediaLabel = item.media === "tv" ? "TV Show" : "Movie";
 
@@ -1910,7 +2017,7 @@ const App = (() => {
       return `
         <div class="platform-card" onclick="App.openItem(${_jsonAttr(item)})" role="button" tabindex="0" onkeydown="if(event.key==='Enter')App.openItem(${_jsonAttr(item)})" aria-label="${_esc(item.title)}">
           <div class="platform-card-img-wrap">
-            <img class="platform-card-img" src="${backdrop}" alt="${_esc(item.title)}" loading="lazy" onerror="this.src='${item.poster || ""}'" />
+            <img class="platform-card-img" src="${backdrop}" alt="${_esc(item.title)}" width="280" height="158" loading="lazy" decoding="async" onerror="this.src='${item.poster || ""}'" />
             ${badgeHtml}
             <div class="platform-card-play-overlay">
               <div class="platform-play-circle">
@@ -1985,9 +2092,16 @@ const App = (() => {
   }
 
   // ── Home rows (General Entertainment: Movies / Series / Dramas) ───────────
+  let _homeRowObserver = null;
+  let _animeRowObserver = null;
+
   async function _renderHomeRows() {
     const container = document.getElementById("home-rows");
     if (!container) return;
+    if (_homeRowObserver) {
+      _homeRowObserver.disconnect();
+      _homeRowObserver = null;
+    }
     container.innerHTML = "";
 
     const activeRows = HOME_ROWS.filter(r => r.home !== false);
@@ -2008,8 +2122,9 @@ const App = (() => {
               }
             }
           });
-        }, { rootMargin: "650px 0px" })
+        }, { rootMargin: "350px 0px" })
       : null;
+    _homeRowObserver = rowObserver;
 
     for (let i = 0; i < activeRows.length; i++) {
       const row = activeRows[i];
@@ -2018,7 +2133,7 @@ const App = (() => {
       section.setAttribute("data-row-index", rowIndex);
       container.appendChild(section);
 
-      if (i < 4 || !rowObserver) {
+      if (i < 3 || !rowObserver) {
         section._isRowLoaded = true;
         _loadRow(row, section, rowIndex++);
       } else {
@@ -2032,6 +2147,10 @@ const App = (() => {
   async function _renderAnimeHomeRows() {
     const container = document.getElementById("anime-home-rows");
     if (!container) return;
+    if (_animeRowObserver) {
+      _animeRowObserver.disconnect();
+      _animeRowObserver = null;
+    }
     container.innerHTML = "";
 
     const activeRows = ANIME_ROWS.filter(r => r.home !== false);
@@ -2052,8 +2171,9 @@ const App = (() => {
               }
             }
           });
-        }, { rootMargin: "650px 0px" })
+        }, { rootMargin: "350px 0px" })
       : null;
+    _animeRowObserver = rowObserver;
 
     for (let i = 0; i < activeRows.length; i++) {
       const row = activeRows[i];
@@ -2062,7 +2182,7 @@ const App = (() => {
       section.setAttribute("data-row-index", rowIndex);
       container.appendChild(section);
 
-      if (i < 4 || !rowObserver) {
+      if (i < 3 || !rowObserver) {
         section._isRowLoaded = true;
         _loadRow(row, section, rowIndex++);
       } else {
@@ -2165,42 +2285,62 @@ const App = (() => {
     }
   }
 
+  let _sharedInfiniteObserver = null;
+  const _infiniteSentinelMeta = new WeakMap();
+
+  function _getInfiniteObserver() {
+    if (_sharedInfiniteObserver || !("IntersectionObserver" in window)) return _sharedInfiniteObserver;
+    _sharedInfiniteObserver = new IntersectionObserver(async entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const sentinel = entry.target;
+        const meta = _infiniteSentinelMeta.get(sentinel);
+        if (!meta) continue;
+        const { row, scroll } = meta;
+        const state = _infiniteState[row.id];
+        if (!state || state.loading || state.page >= state.total) {
+          if (state && state.page >= state.total) _sharedInfiniteObserver.unobserve(sentinel);
+          continue;
+        }
+
+        state.loading = true;
+        const loader = document.createElement("div");
+        loader.className = "row-loader";
+        loader.innerHTML = `<div class="loader-dots"><span></span><span></span><span></span></div>`;
+        scroll.insertBefore(loader, sentinel);
+
+        try {
+          const data = await _fetchRowData(row, state.page + 1);
+          state.page++;
+          state.total = data.total_pages;
+          loader.remove();
+
+          const isBackdrop = row.cardType === "backdrop";
+          const frag = document.createDocumentFragment();
+          data.results.filter(i => (isBackdrop ? (i.backdrop || i.poster) : i.poster)).forEach(i => {
+            const div = document.createElement("div");
+            div.innerHTML = isBackdrop ? _backdropCardHTML(i) : _cardHTML(i);
+            const card = div.firstElementChild;
+            frag.appendChild(card);
+            card.querySelectorAll("img[data-src]").forEach(img => _observeImg(img));
+          });
+          scroll.insertBefore(frag, sentinel);
+        } catch {
+          loader.remove();
+        }
+        state.loading = false;
+      }
+    }, { rootMargin: "300px" });
+    return _sharedInfiniteObserver;
+  }
+
   function _setupRowInfiniteScroll(row, scroll) {
     const sentinel = document.createElement("div");
     sentinel.className = "scroll-sentinel";
     scroll.appendChild(sentinel);
-
-    const obs = new IntersectionObserver(async entries => {
-      if (!entries[0].isIntersecting) return;
-      const state = _infiniteState[row.id];
-      if (!state || state.loading || state.page >= state.total) return;
-
-      state.loading = true;
-      const loader = document.createElement("div");
-      loader.className = "row-loader";
-      loader.innerHTML = `<div class="loader-dots"><span></span><span></span><span></span></div>`;
-      scroll.insertBefore(loader, sentinel);
-
-      try {
-        const data = await _fetchRowData(row, state.page + 1);
-        state.page++;
-        state.total = data.total_pages;
-        loader.remove();
-
-        const isBackdrop = row.cardType === "backdrop";
-        const frag = document.createDocumentFragment();
-        data.results.filter(i => (isBackdrop ? (i.backdrop || i.poster) : i.poster)).forEach(i => {
-          const div = document.createElement("div");
-          div.innerHTML = isBackdrop ? _backdropCardHTML(i) : _cardHTML(i);
-          const card = div.firstElementChild;
-          frag.appendChild(card);
-          card.querySelectorAll("img[data-src]").forEach(img => _observeImg(img));
-        });
-        scroll.insertBefore(frag, sentinel);
-      } catch { }
-      state.loading = false;
-    }, { rootMargin: "300px" });
-
+    const obs = _getInfiniteObserver();
+    if (!obs) return;
+    _infiniteSentinelMeta.set(sentinel, { row, scroll });
     obs.observe(sentinel);
   }
 
@@ -2351,12 +2491,7 @@ const App = (() => {
           if (_activeItem) {
             const itm = _activeItem;
             hideImmediate();
-            App.openItem(itm);
-            setTimeout(() => {
-              if (window.Player && typeof window.Player.watchNow === "function") {
-                window.Player.watchNow();
-              }
-            }, 300);
+            App.resumeItem(itm, e);
           }
         };
       }
@@ -2418,6 +2553,7 @@ const App = (() => {
       if (_hideTimer) { clearTimeout(_hideTimer); _hideTimer = null; }
       _activeCard = null;
       _activeItem = null;
+      window.SpatialUI?.SpatialCard?.clearSelected?.();
       if (_popoverEl) {
         _popoverEl.classList.remove("visible");
         _popoverEl.style.display = "none";
@@ -2438,7 +2574,9 @@ const App = (() => {
       }
 
       if (!item) return;
+      _activeCard = card;
       _activeItem = item;
+      window.SpatialUI?.SpatialCard?.setSelected?.(card);
 
       const img = document.getElementById("chp-img");
       const title = document.getElementById("chp-title");
@@ -2478,7 +2616,7 @@ const App = (() => {
       if (genres) genres.textContent = genreText || (item.media === "tv" ? "Action • Drama" : "Sci-Fi • Thriller");
 
       const progress = (typeof StreamXHistory !== "undefined" && StreamXHistory.getProgress)
-        ? StreamXHistory.getProgress(item.id)
+        ? StreamXHistory.getProgress(item.id, item.media || "movie", item.season ?? null, item.episode ?? null, item.audio ?? null)
         : null;
       if (progress && progress.duration > 0 && progressWrap && progressFill && progressText) {
         const pct = Math.min(100, Math.round((progress.currentTime / progress.duration) * 100));
@@ -2569,7 +2707,7 @@ const App = (() => {
     const wl = Watchlist.has(item.id, item.media);
     const ratingVal = typeof item.rating === "number" && !isNaN(item.rating) && item.rating > 0
       ? item.rating.toFixed(1) : null;
-    const imgUrl = item.backdrop || item.poster || "";
+    const imgUrl = item.backdrop_sm || item.backdrop || item.poster || "";
     const epBadgeText = item.media === "tv" ? "New Episode" : "New Season";
 
     const epCode = item.season_episode || (item.media === "tv" ? "TV Series" : "HD");
@@ -2578,7 +2716,7 @@ const App = (() => {
     return `
       <div class="card card-backdrop-type" id="card-${item.media}-${item.id}" data-card-media="${item.media || 'movie'}" data-card-id="${item.id}" onclick="App.openItem(${_jsonAttr(item)})" role="button" tabindex="0" aria-label="${_esc(item.title)}" title="${_esc(item.title)}">
         <div class="card-backdrop-poster">
-          <img data-src="${imgUrl}" alt="${_esc(item.title)}" class="card-img lazy" loading="lazy">
+          <img data-src="${imgUrl}" alt="${_esc(item.title)}" class="card-img lazy" width="260" height="146" loading="lazy" decoding="async">
           <div class="card-no-img" style="display:${imgUrl ? "none" : "flex"}">${_esc((item.title || "?").charAt(0))}</div>
           <div class="card-overlay">
             <div class="card-backdrop-watch-btn" aria-hidden="true">
@@ -2626,7 +2764,7 @@ const App = (() => {
     return `
       <div class="card${mangaCardClass}" id="card-${mediaAttr}-${item.id}" data-card-media="${mediaAttr}" data-card-id="${item.id}" ${mangaIdAttr} onclick="App.openItem(${_jsonAttr(item)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.openItem(${_jsonAttr(item)});} " role="button" tabindex="0" aria-label="${_esc(item.title)}" title="${_esc(item.title)}">
         <div class="card-poster">
-          <img data-src="${item.poster || ""}" alt="${_esc(item.title)}" class="card-img lazy" loading="lazy" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+          <img data-src="${item.poster || ""}" alt="${_esc(item.title)}" class="card-img lazy" width="196" height="294" loading="lazy" decoding="async" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
           <div class="card-no-img" style="display:${item.poster ? "none" : "flex"}">${_esc((item.title || "?").charAt(0))}</div>
           <div class="card-overlay">
             ${actionBtn}
@@ -2651,7 +2789,7 @@ const App = (() => {
         <div class="top10-rank" aria-hidden="true">${rank}</div>
         <div class="top10-card-wrap">
           <div class="card-poster">
-            <img data-src="${item.poster || ""}" alt="${_esc(item.title)}" class="card-img lazy" loading="lazy" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+            <img data-src="${item.poster || ""}" alt="${_esc(item.title)}" class="card-img lazy" width="196" height="294" loading="lazy" decoding="async" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
             <div class="card-no-img" style="display:${item.poster ? "none" : "flex"}">${_esc((item.title || "?").charAt(0))}</div>
             <div class="card-overlay">
               <div class="card-play-btn" aria-hidden="true">${_PLAY_SVG}</div>
@@ -2673,28 +2811,9 @@ const App = (() => {
     if (!container) return;
     container.innerHTML = "";
 
-    const watched = (typeof StreamXHistory !== "undefined" && StreamXHistory.getWatchHistory) ? StreamXHistory.getWatchHistory() : [];
-    const recent = (typeof StreamXHistory !== "undefined" && StreamXHistory.getRecentlyViewed) ? StreamXHistory.getRecentlyViewed() : [];
-
-    // Deduplicate combined watch history
-    const seen = new Set();
-    const combined = [];
-    for (const item of watched) {
-      if (!item || !item.id) continue;
-      const key = `${item.media || "movie"}_${item.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        combined.push(item);
-      }
-    }
-    for (const item of recent) {
-      if (!item || !item.id) continue;
-      const key = `${item.media || "movie"}_${item.id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        combined.push(item);
-      }
-    }
+    const combined = (typeof StreamXHistory !== "undefined" && typeof StreamXHistory.getContinueWatchingList === "function")
+      ? StreamXHistory.getContinueWatchingList()
+      : [];
 
     if (combined.length) {
       const sec = _buildStaticRow("Continue Watching", combined, true);
@@ -2755,7 +2874,7 @@ const App = (() => {
       }
     }
 
-    let progressPercent = 35;
+    let progressPercent = 0;
     let timeHint = "";
     if (item.duration && item.duration > 0 && item.progress > 0) {
       progressPercent = Math.min(100, Math.max(5, Math.round((item.progress / item.duration) * 100)));
@@ -2774,7 +2893,7 @@ const App = (() => {
     return `
       <div class="card history-card" id="card-${item.media || 'movie'}-${item.id}" data-card-media="${item.media || 'movie'}" data-card-id="${item.id}" onclick="App.openItem(${_jsonAttr(item)})" role="button" tabindex="0" aria-label="Resume ${_esc(item.title)}">
         <div class="card-poster history-poster">
-          <img data-src="${item.poster || ""}" alt="${_esc(item.title)}" class="card-img lazy" loading="lazy">
+          <img data-src="${item.poster || ""}" alt="${_esc(item.title)}" class="card-img lazy" width="260" height="146" loading="lazy" decoding="async">
           <div class="card-no-img" style="display:${item.poster ? "none" : "flex"}">${_esc((item.title || "?").charAt(0))}</div>
           <div class="card-overlay">
             <div class="card-play-btn" aria-hidden="true">${_PLAY_SVG}</div>
@@ -4441,10 +4560,18 @@ const App = (() => {
       "history-page", "continue-page", "settings-page", "profile", "404"
     ];
 
-    pages.forEach(p => {
-      const el = document.getElementById(`page-${p}`);
-      if (el) el.style.display = p === page ? "block" : "none";
-    });
+    const switchVisiblePages = () => {
+      pages.forEach(p => {
+        const el = document.getElementById(`page-${p}`);
+        if (el) el.style.display = p === page ? "block" : "none";
+      });
+    };
+
+    if (window.SpatialUI?.SpatialModal?.runTransition) {
+      window.SpatialUI.SpatialModal.runTransition(switchVisiblePages);
+    } else {
+      switchVisiblePages();
+    }
 
     if (page !== "search") {
       const sInput = document.getElementById("search-input");
@@ -4551,6 +4678,7 @@ const App = (() => {
     }
 
     _updateActiveNavLinks(page, _activeRowId);
+    window.SpatialUI?.SpatialNavigation?.syncActiveState?.();
   }
 
   function showPage(page) { _showPage(page); }
@@ -4593,6 +4721,20 @@ const App = (() => {
   }
 
   // ── Open item (route to correct detail handler) ───────────────────────
+  function _buildResumeOptions(item, autoPlay = false) {
+    if (!item || typeof item !== "object") return { autoPlay };
+    return {
+      autoPlay,
+      season: item.season ?? null,
+      episode: item.episode ?? null,
+      episodeId: item.episodeId || null,
+      audio: item.audio || null,
+      provider: item.provider || null,
+      server: item.server || null,
+      progress: item.progress || 0
+    };
+  }
+
   function openItem(item, e) {
     if (!item) return;
     if (typeof CardPreview !== "undefined" && typeof CardPreview.hideImmediate === "function") {
@@ -4620,22 +4762,58 @@ const App = (() => {
       }
       setTimeout(hideActionLoader, 300);
       return;
-    } else if (media === "anime" || media === "donghua") {
-      _openAnimeDetail(item).finally(() => {
-        setTimeout(hideActionLoader, 300);
+    }
+
+    const hasResumeContext = Boolean(item.recordKey || item.schemaVersion || item.episode != null || item.season != null || item.provider || item.server);
+    const resumeOpts = hasResumeContext ? _buildResumeOptions(item, false) : null;
+
+    if (media === "anime" || media === "donghua") {
+      return _openAnimeDetail(item, false, resumeOpts).finally(() => {
+        hideActionLoader();
       });
     } else {
       const normalizedItem = (media === "drama") ? { ...item, media: "tv" } : item;
-      Player.open(normalizedItem);
-      setTimeout(hideActionLoader, 300);
+      return Player.open(normalizedItem, false, resumeOpts).finally(() => {
+        hideActionLoader();
+      });
     }
+  }
+
+  function resumeItem(item, e) {
+    if (!item) return Promise.resolve();
+    if (typeof CardPreview !== "undefined" && typeof CardPreview.hideImmediate === "function") {
+      CardPreview.hideImmediate();
+    }
+    const media = (item.media || item.type || "").toLowerCase();
+    const isManga = media === "manga" || media === "manhwa" || media === "manwha" || media === "manhua" || media === "comic" || media === "novel" || item.medium === "Novel";
+    if (isManga) {
+      return openItem(item, e);
+    }
+
+    const title = item.title || item.name || "Title";
+    showActionLoader(`Resuming ${title}...`);
+    const resumeOpts = _buildResumeOptions(item, true);
+
+    if (media === "anime" || media === "donghua") {
+      return _openAnimeDetail(item, false, resumeOpts).finally(() => {
+        hideActionLoader();
+      });
+    }
+    const normalizedItem = (media === "drama") ? { ...item, media: "tv" } : item;
+    return Player.open(normalizedItem, false, resumeOpts).finally(() => {
+      hideActionLoader();
+    });
   }
 
   // ── Anime Detail Modal (AniList-powered, reuses player CSS) ───────────
   let _animeEpSearchQuery = "";
   let _animeEpSortOrder = "asc";
 
-  async function _openAnimeDetail(item, skipHashPush = false) {
+  async function _openAnimeDetail(item, skipHashPush = false, resumeOptions = null) {
+    _cancelPendingAnimeConfirm();
+    _isAnimeFallbackSession = false;
+    _autoPlayContext = null;
+
     const bg = document.getElementById("player-modal-bg");
     bg.classList.add("open");
     bg.classList.add("has-cinematic-detail");
@@ -4656,6 +4834,43 @@ const App = (() => {
     _autoPlayEpisodeNumber = null;
     _animeEpSearchQuery = "";
     _animeEpSortOrder = "asc";
+
+    if (resumeOptions && resumeOptions.audio) {
+      _currentActiveAudioMode = _toUiAudioMode(resumeOptions.audio);
+    } else if (item && item.id && typeof StreamXHistory !== "undefined" && typeof StreamXHistory.getLastEpisode === "function") {
+      const lastAny = StreamXHistory.getLastEpisode(item.id);
+      if (lastAny && lastAny.audio && lastAny.audio !== "DEFAULT") {
+        _currentActiveAudioMode = _toUiAudioMode(lastAny.audio);
+      } else {
+        _currentActiveAudioMode = _toUiAudioMode(localStorage.getItem("streamx_sub_dub") || "sub");
+      }
+    }
+
+    const lastForAudio = (item && item.id && typeof StreamXHistory !== "undefined" && typeof StreamXHistory.getLastEpisode === "function")
+      ? StreamXHistory.getLastEpisode(item.id, _currentActiveAudioMode)
+      : null;
+    const targetEpNum = (resumeOptions && resumeOptions.episode != null)
+      ? Number(resumeOptions.episode)
+      : (lastForAudio && lastForAudio.episode ? Number(lastForAudio.episode) : null);
+
+    _activeProvider = _resolvePreferredAnimeProvider(
+      item?.id,
+      item?.media || "anime",
+      targetEpNum,
+      _currentActiveAudioMode,
+      resumeOptions ? (resumeOptions.provider || resumeOptions.server) : null
+    );
+
+    if (resumeOptions && resumeOptions.autoPlay) {
+      _autoPlayEpisodeNumber = targetEpNum || 1;
+      _autoPlayContext = {
+        episode: _autoPlayEpisodeNumber,
+        episodeId: resumeOptions.episodeId || null,
+        audio: _currentActiveAudioMode,
+        provider: _activeProvider,
+        progress: resumeOptions.progress || 0
+      };
+    }
 
     if (window.HeroTrailerController) {
       window.HeroTrailerController.setFullPlayerActive(false);
@@ -5237,8 +5452,8 @@ const App = (() => {
       }).catch(err => console.warn("[Franchise] Background resolution failed:", err));
     }
 
-    // Fetch real episodes from backend
-    const preferredProvider = localStorage.getItem("streamx_anime_provider") || null;
+    // Fetch real episodes from backend using per-title/per-episode preferred provider
+    const preferredProvider = _activeProvider || localStorage.getItem("streamx_anime_provider") || "server1";
     _fetchAnimeEpisodes(d.id, preferredProvider);
     window.addEventListener("keydown", handlePlayerShortcuts);
   }
@@ -5278,6 +5493,13 @@ const App = (() => {
   }
 
   function _closeAnimeDetail(skipHashPush = false) {
+    _animePlayToken++;
+    if (window.CineJoyIntro && typeof window.CineJoyIntro.cancel === "function") {
+      window.CineJoyIntro.cancel("playback");
+    }
+    _cancelPendingAnimeConfirm();
+    _autoPlayContext = null;
+    _isAnimeFallbackSession = false;
     if (window.HeroTrailerController) {
       window.HeroTrailerController.setFullPlayerActive(false);
       window.HeroTrailerController.destroy("detail");
@@ -5781,6 +6003,7 @@ const App = (() => {
 
   let _currentEpisodesList = [];
   let _activeProvider = localStorage.getItem("streamx_anime_provider") || "server1";
+  let _lastConfirmedAnimeProvider = localStorage.getItem("streamx_anime_provider") || "server1";
   let _currentEpisodeSources = null;
   let _currentSupportedAudioModes = ["sub", "dub"];
   let _currentActiveAudioMode = localStorage.getItem("streamx_sub_dub") || "sub";
@@ -5790,11 +6013,165 @@ const App = (() => {
   let _activeEpisodeNumber = null;
   let _availableServers = ["server1", "server2", "server3", "server4", "server5", "server6", "server7", "server8", "server9"];
   let _autoPlayEpisodeNumber = null;
+  let _autoPlayContext = null;
+  let _animePlayToken = 0;
+  let _pendingAnimeConfirm = null;
+  let _isAnimeFallbackSession = false;
+  let _lastAnimeEmbedProgressSaveMs = 0;
   let _audioCtx = null;
   let _audioSource = null;
   let _gainNode = null;
   let _currentVolumeBoost = 1.0;
   let _theaterMode = false;
+
+  const ANIME_PROVIDER_KEY_MAP = {
+    server1: "server1", anikoto: "server1",
+    server2: "server2", megavid: "server2",
+    server3: "server3", vidcloud: "server3",
+    server4: "server4", zokoanime: "server4",
+    server5: "server5", anixo: "server5",
+    server6: "server6", vidnest: "server6",
+    server7: "server7", vidsync: "server7", anilink: "server7",
+    server8: "server8", aniembed: "server8",
+    server9: "server9", vidbolt: "server9"
+  };
+
+  function _normalizeAnimeProviderKey(rawProv) {
+    if (!rawProv) return null;
+    const key = String(rawProv).trim().toLowerCase();
+    if (!key) return null;
+    if (ANIME_PROVIDER_KEY_MAP[key]) return ANIME_PROVIDER_KEY_MAP[key];
+    const m = key.match(/^server[\s_-]*(\d+)$/);
+    if (m && Number(m[1]) >= 1 && Number(m[1]) <= 9) return `server${m[1]}`;
+    return key;
+  }
+
+  function _toUiAudioMode(rawAudio) {
+    const a = String(rawAudio || "sub").trim().toLowerCase().replace(/[\s-]+/g, "");
+    if (a === "dub") return "dub";
+    if (a === "hsub" || a === "hardsub") return "hsub";
+    return "sub";
+  }
+
+  function _resolvePreferredAnimeProvider(animeId, media, episodeNumber, audioMode, explicitProv = null) {
+    const normExplicit = _normalizeAnimeProviderKey(explicitProv);
+    if (normExplicit && _availableServers.includes(normExplicit)) {
+      return normExplicit;
+    }
+    if (animeId != null && animeId !== "" && typeof StreamXHistory !== "undefined") {
+      if (episodeNumber != null && typeof StreamXHistory.getEpisodeRecord === "function") {
+        const epRec = StreamXHistory.getEpisodeRecord(animeId, media || "anime", null, Number(episodeNumber), audioMode);
+        const epProv = _normalizeAnimeProviderKey(epRec && (epRec.provider || epRec.server));
+        if (epProv && _availableServers.includes(epProv)) return epProv;
+      }
+      if (typeof StreamXHistory.getLastEpisode === "function") {
+        const last = StreamXHistory.getLastEpisode(animeId, audioMode);
+        const lastProv = _normalizeAnimeProviderKey(last && (last.provider || last.server));
+        if (lastProv && _availableServers.includes(lastProv)) return lastProv;
+      }
+    }
+    const stored = _normalizeAnimeProviderKey(typeof localStorage !== "undefined" ? localStorage.getItem("streamx_anime_provider") : null);
+    return (stored && _availableServers.includes(stored)) ? stored : "server1";
+  }
+
+  function _cancelPendingAnimeConfirm() {
+    if (!_pendingAnimeConfirm) return;
+    if (_pendingAnimeConfirm.timer) clearTimeout(_pendingAnimeConfirm.timer);
+    if (_pendingAnimeConfirm.iframe && _pendingAnimeConfirm.onLoad) {
+      try { _pendingAnimeConfirm.iframe.removeEventListener("load", _pendingAnimeConfirm.onLoad); } catch (_) {}
+    }
+    _pendingAnimeConfirm = null;
+  }
+
+  function _commitAnimeProviderConfirmation(ctx) {
+    if (!ctx || ctx.confirmed) return;
+    if (ctx.token !== _animePlayToken) return;
+    ctx.confirmed = true;
+    if (ctx.timer) {
+      clearTimeout(ctx.timer);
+      ctx.timer = null;
+    }
+    if (ctx.iframe && ctx.onLoad) {
+      try { ctx.iframe.removeEventListener("load", _pendingAnimeConfirm?.onLoad); } catch (_) {}
+    }
+    if (_pendingAnimeConfirm && _pendingAnimeConfirm.id === ctx.id) {
+      _pendingAnimeConfirm = null;
+    }
+
+    const item = ctx.item;
+    if (!item || item.id == null) return;
+    const provKey = _normalizeAnimeProviderKey(ctx.providerKey) || ctx.providerKey || "server1";
+    const audioMode = _toUiAudioMode(ctx.audio);
+    const media = item.media || "anime";
+
+    if (!ctx.isFallback) {
+      _lastConfirmedAnimeProvider = provKey;
+      if (typeof localStorage !== "undefined" && localStorage.getItem("streamx_remember_server") !== "false") {
+        localStorage.setItem("streamx_anime_provider", provKey);
+      }
+    }
+
+    if (typeof StreamXHistory !== "undefined" && typeof StreamXHistory.recordWatch === "function") {
+      const existingRec = StreamXHistory.getEpisodeRecord?.(item.id, media, null, ctx.episodeNumber, audioMode, ctx.episodeId);
+      const existingSaved = existingRec && (existingRec.provider || existingRec.server);
+      const shouldPreserveSaved = Boolean(ctx.isFallback && existingSaved);
+      const provToSave = shouldPreserveSaved ? existingSaved : provKey;
+      const srvToSave = shouldPreserveSaved ? (existingRec.server || existingSaved) : provKey;
+
+      const watchItem = { ...item, episodeId: ctx.episodeId || item.episodeId };
+      StreamXHistory.recordWatch(watchItem, null, ctx.episodeNumber, provToSave, audioMode, srvToSave);
+      if (!shouldPreserveSaved && typeof StreamXHistory.confirmProvider === "function") {
+        StreamXHistory.confirmProvider(item.id, media, null, ctx.episodeNumber, provKey, provKey, audioMode);
+      }
+    }
+    if (ctx.episodeId) {
+      _markEpisodeWatched(item.id, ctx.episodeId);
+      _updateCurrentlyPlayingUI();
+    }
+  }
+
+  function _beginAnimeEmbedConfirmation({ token, item, episodeId, episodeNumber, providerKey, audio, iframeEl, isFallback = false, graceMs = 1200 }) {
+    _cancelPendingAnimeConfirm();
+    if (!item || !iframeEl || !providerKey) return;
+    const src = iframeEl.getAttribute("src") || iframeEl.src || "";
+    if (!src || src === "about:blank") return;
+
+    const ctx = {
+      id: `${Date.now()}_${Math.random()}`,
+      token,
+      item,
+      episodeId,
+      episodeNumber,
+      providerKey,
+      audio,
+      iframe: iframeEl,
+      isFallback: Boolean(isFallback),
+      confirmed: false,
+      timer: null,
+      onLoad: null
+    };
+
+    const scheduleStabilize = () => {
+      if (ctx.confirmed || ctx.token !== _animePlayToken) return;
+      if (ctx.timer) clearTimeout(ctx.timer);
+      ctx.timer = setTimeout(() => {
+        if (!ctx.iframe || !ctx.iframe.isConnected) return;
+        const curSrc = ctx.iframe.getAttribute("src") || ctx.iframe.src || "";
+        if (!curSrc || curSrc === "about:blank") return;
+        _commitAnimeProviderConfirmation(ctx);
+      }, graceMs);
+    };
+
+    ctx.onLoad = scheduleStabilize;
+    iframeEl.addEventListener("load", scheduleStabilize, { once: true });
+    _pendingAnimeConfirm = ctx;
+  }
+
+  function _confirmPendingAnimeBySignal() {
+    if (_pendingAnimeConfirm) {
+      _commitAnimeProviderConfirmation(_pendingAnimeConfirm);
+    }
+  }
 
   function getBackendUrl() {
     return typeof getStreamXBackendUrl === "function" ? getStreamXBackendUrl() : "http://127.0.0.1:3000";
@@ -6111,6 +6488,45 @@ const App = (() => {
     }
   }
 
+  async function _fetchAnimeJsonWithFailover(buildUrl, timeoutMs = 15000) {
+    const backendUrl = getBackendUrl();
+    const requestOnce = async (baseUrl) => {
+      const targetUrl = buildUrl(baseUrl);
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(targetUrl, { signal: ctrl.signal });
+        let body = null;
+        try {
+          body = await res.json();
+        } catch (_) {
+          body = null;
+        }
+        return { ok: res.ok, status: res.status, body };
+      } finally {
+        clearTimeout(t);
+      }
+    };
+
+    try {
+      const primary = await requestOnce(backendUrl);
+      if (primary.body !== null) return primary;
+      throw new Error(`HTTP ${primary.status} invalid response`);
+    } catch (primaryErr) {
+      console.warn(`[Anime Service] Primary fetch failed (${primaryErr.message}). Trying failover...`);
+      const altBase = window.handleBackendFailover ? window.handleBackendFailover(backendUrl) : null;
+      if (altBase && altBase !== backendUrl) {
+        try {
+          const fallback = await requestOnce(altBase);
+          if (fallback.body !== null) return fallback;
+        } catch (altErr) {
+          console.warn("[Anime Service] Failover backend also failed:", altErr.message);
+        }
+      }
+      return { ok: false, status: 0, networkError: true, body: null, error: primaryErr };
+    }
+  }
+
   async function _fetchAnimeEpisodes(animeId, provider = null) {
     console.log(">>> Requested provider (frontend _fetchAnimeEpisodes):", provider);
     const loader = document.getElementById("anime-eps-loader");
@@ -6139,17 +6555,25 @@ const App = (() => {
       _scrollToLastWatched(animeId, backdropFallback);
 
       if (_autoPlayEpisodeNumber !== null) {
-        const ep = _currentEpisodesList.find(e => e.episode_number === _autoPlayEpisodeNumber);
+        const targetNum = _autoPlayEpisodeNumber;
+        const autoCtx = _autoPlayContext;
         _autoPlayEpisodeNumber = null;
+        _autoPlayContext = null;
+        const ep = _currentEpisodesList.find(e => e.episode_number === targetNum)
+          || (autoCtx?.episodeId ? _currentEpisodesList.find(e => String(e.id) === String(autoCtx.episodeId)) : null);
         if (ep) {
-          playAnimeEpisode(ep.id, ep.episode_number);
+          playAnimeEpisode(ep.id, ep.episode_number, autoCtx?.audio || null, {
+            providerOverride: autoCtx?.provider || null
+          });
         } else if (_currentEpisodesList.length > 0) {
-          playAnimeEpisode(_currentEpisodesList[0].id, _currentEpisodesList[0].episode_number);
+          playAnimeEpisode(_currentEpisodesList[0].id, _currentEpisodesList[0].episode_number, autoCtx?.audio || null, {
+            providerOverride: autoCtx?.provider || null
+          });
         }
       } else if (_activeEpisodeNumber !== null) {
         const ep = _currentEpisodesList.find(e => e.episode_number === _activeEpisodeNumber);
         if (ep) {
-          playAnimeEpisode(ep.id, ep.episode_number);
+          playAnimeEpisode(ep.id, ep.episode_number, _currentActiveAudioMode, { explicitServer: true, skipIntro: true });
         }
       }
       return;
@@ -6159,60 +6583,51 @@ const App = (() => {
     grid.innerHTML = "";
 
     try {
-      let backendUrl = getBackendUrl();
       const targetProvider = provider || _activeProvider || "server1";
-      const url = new URL(`${backendUrl}/api/anime/episodes/${animeId}`);
-      if (targetProvider) {
-        url.searchParams.set("provider", targetProvider);
+      const result = await _fetchAnimeJsonWithFailover((baseUrl) => {
+        const u = new URL(`${baseUrl}/api/anime/episodes/${animeId}`);
+        if (targetProvider) u.searchParams.set("provider", targetProvider);
+        return u;
+      });
+
+      if (result.body && Array.isArray(result.body.availableServers)) {
+        _availableServers = result.body.availableServers;
       }
 
-      let data = null;
-      try {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 7000);
-        const res = await fetch(url, { signal: ctrl.signal });
-        clearTimeout(t);
-        if (res.ok) data = await res.json();
-      } catch (fetchErr) {
-        console.warn(`[Anime Episodes] Primary fetch to ${url} failed (${fetchErr.message}). Trying failover...`);
-        const altBase = window.handleBackendFailover ? window.handleBackendFailover(backendUrl) : null;
-        if (altBase && altBase !== backendUrl) {
-          try {
-            const altUrl = new URL(`${altBase}/api/anime/episodes/${animeId}`);
-            if (targetProvider) altUrl.searchParams.set("provider", targetProvider);
-            const ctrl = new AbortController();
-            const t = setTimeout(() => ctrl.abort(), 7000);
-            const res = await fetch(altUrl, { signal: ctrl.signal });
-            clearTimeout(t);
-            if (res.ok) data = await res.json();
-          } catch (altErr) {
-            console.warn("[Anime Episodes] Failover backend also failed:", altErr.message);
-          }
-        }
+      if (result.networkError) {
+        throw new Error("Could not connect to anime episode service. Please check your connection or choose another server.");
       }
 
-      if (!data) throw new Error("Could not connect to anime episode service. Please check your connection or choose another server.");
+      const data = result.body;
+      if (!result.ok || !data || data.success === false) {
+        throw new Error((data && data.error) || `Anime episode provider returned HTTP ${result.status}. Please try another server.`);
+      }
 
       _currentEpisodesList = data.episodes || [];
-      if (provider) {
-        _activeProvider = provider;
-      } else if (data.provider) {
+      if (data.provider && !provider) {
         _activeProvider = data.provider;
+      } else if (provider) {
+        _activeProvider = data.provider || provider;
       }
       _availableServers = data.availableServers || ["server1", "server2", "server3", "server4", "server5", "server6", "server7", "server8", "server9"];
 
-      const resolvedCacheKey = `${animeId}-${_activeProvider || 'default'}`;
-      _animeEpisodesCache.set(resolvedCacheKey, {
-        episodes: _currentEpisodesList,
-        provider: _activeProvider,
-        availableServers: _availableServers
-      });
+      if (_currentEpisodesList.length > 0) {
+        const resolvedCacheKey = `${animeId}-${_activeProvider || 'default'}`;
+        _animeEpisodesCache.set(resolvedCacheKey, {
+          episodes: _currentEpisodesList,
+          provider: _activeProvider,
+          availableServers: _availableServers
+        });
+      }
 
       if (loader) loader.style.display = "none";
 
       if (_currentEpisodesList.length === 0) {
         const activeLabel = _serverLabel(_activeProvider || 'none');
-        grid.innerHTML = `<p style="color:var(--text3); font-size:12px; grid-column: 1/-1; text-align: center;">No episodes found on ${_esc(activeLabel)}. Try another server below.</p>`;
+        const emptyMsg = data.message
+          ? _esc(data.message)
+          : `No episodes found on ${_esc(activeLabel)}. Try another server below.`;
+        grid.innerHTML = `<p style="color:var(--text3); font-size:12px; grid-column: 1/-1; text-align: center;">${emptyMsg}</p>`;
 
         const playerWrap = document.getElementById("anime-player-wrap");
         const controlsWrap = document.getElementById("anime-player-controls");
@@ -6228,24 +6643,39 @@ const App = (() => {
       _updateCurrentlyPlayingUI();
       _scrollToLastWatched(animeId, backdropFallback);
 
+      const controlsWrap = document.getElementById("anime-player-controls");
+      if (controlsWrap && controlsWrap.style.display === "block" && !_activeEpisodeId) {
+        controlsWrap.style.display = "none";
+      }
+
       if (_autoPlayEpisodeNumber !== null) {
-        const ep = _currentEpisodesList.find(e => e.episode_number === _autoPlayEpisodeNumber);
+        const targetNum = _autoPlayEpisodeNumber;
+        const autoCtx = _autoPlayContext;
         _autoPlayEpisodeNumber = null;
+        _autoPlayContext = null;
+        const ep = _currentEpisodesList.find(e => e.episode_number === targetNum)
+          || (autoCtx?.episodeId ? _currentEpisodesList.find(e => String(e.id) === String(autoCtx.episodeId)) : null);
         if (ep) {
-          playAnimeEpisode(ep.id, ep.episode_number);
+          playAnimeEpisode(ep.id, ep.episode_number, autoCtx?.audio || null, {
+            providerOverride: autoCtx?.provider || null
+          });
         } else if (_currentEpisodesList.length > 0) {
-          playAnimeEpisode(_currentEpisodesList[0].id, _currentEpisodesList[0].episode_number);
+          playAnimeEpisode(_currentEpisodesList[0].id, _currentEpisodesList[0].episode_number, autoCtx?.audio || null, {
+            providerOverride: autoCtx?.provider || null
+          });
         }
       } else if (_activeEpisodeNumber !== null) {
         const ep = _currentEpisodesList.find(e => e.episode_number === _activeEpisodeNumber);
         if (ep) {
-          playAnimeEpisode(ep.id, ep.episode_number);
+          playAnimeEpisode(ep.id, ep.episode_number, _currentActiveAudioMode, { explicitServer: true, skipIntro: true });
         }
       }
     } catch (err) {
+      _autoPlayEpisodeNumber = null;
+      _autoPlayContext = null;
       console.error("Failed to fetch anime episodes:", err);
       if (loader) loader.style.display = "none";
-      grid.innerHTML = `<p style="color:var(--text3); font-size:12px; grid-column: 1/-1; text-align: center;">Failed to load episodes. Error: ${err.message}</p>`;
+      grid.innerHTML = `<p style="color:var(--text3); font-size:12px; grid-column: 1/-1; text-align: center;">Failed to load episodes. Error: ${_esc(err.message)}</p>`;
 
       const controlsWrap = document.getElementById("anime-player-controls");
       if (controlsWrap) {
@@ -6320,10 +6750,30 @@ const App = (() => {
     }
   };
 
+  function _recordAnimeEmbedProgress(animeId, media, cur, dur, force = false) {
+    if (!animeId || typeof StreamXHistory === "undefined") return;
+    const cNum = Number(cur);
+    const dNum = Number(dur);
+    if (!isFinite(cNum) || cNum <= 0) return;
+
+    const now = Date.now();
+    if (!force && now - _lastAnimeEmbedProgressSaveMs < 3000) return;
+    _lastAnimeEmbedProgressSaveMs = now;
+
+    const prov = _isAnimeFallbackSession ? null : _activeProvider;
+    const srv = _isAnimeFallbackSession ? null : _activeProvider;
+    StreamXHistory.updateProgress(animeId, media || "anime", cNum, dNum > 0 ? dNum : 0, null, _activeEpisodeNumber, prov, _currentActiveAudioMode, srv);
+  }
+
   // ── Global PostMessage Listener for Embed Players ───────────────────────
   function handleWindowMessage(event) {
     const iframe = document.getElementById("anime-iframe-player");
     if (!iframe || iframe.style.display === "none" || iframe.classList.contains("player-hidden")) return;
+
+    const bg = document.getElementById("player-modal-bg");
+    const animeItem = bg ? bg._currentAnimeItem : null;
+    const animeId = animeItem?.id || null;
+    const animeMedia = animeItem?.media || "anime";
 
     // 1. ZokoAnime Message Validation & Dispatch
     if (ZokoAnimeMessageAdapter.validate(event, iframe)) {
@@ -6331,36 +6781,42 @@ const App = (() => {
       console.log("[ZokoAnime] Received normalized event:", norm.type, norm);
 
       if (norm.type === "PLAYER_READY") {
-        const bg = document.getElementById("player-modal-bg");
-        const animeId = bg ? bg._currentAnimeItem?.id : null;
-        if (animeId) {
-          const history = StreamXHistory.getLastEpisode(animeId, _currentActiveAudioMode);
-          if (history && history.episode === _activeEpisodeNumber && history.progress > 5) {
-            console.log(`[ZokoAnime] Sending resume seek command to ${history.progress}s`);
-            ZokoAnimeMessageAdapter.sendCommand(iframe, "seek", { time: history.progress });
+        _confirmPendingAnimeBySignal();
+        const resumePref = localStorage.getItem("streamx_resume_playback") !== "false";
+        if (animeId && resumePref) {
+          const epRec = StreamXHistory.getEpisodeRecord?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode);
+          if (epRec && !epRec.completed && epRec.progress > 5 && (!epRec.duration || epRec.progress < epRec.duration - 15)) {
+            console.log(`[ZokoAnime] Sending resume seek command to ${epRec.progress}s`);
+            ZokoAnimeMessageAdapter.sendCommand(iframe, "seek", { time: epRec.progress });
           }
         }
+      } else if (norm.type === "PLAYER_PLAY") {
+        _confirmPendingAnimeBySignal();
       } else if (norm.type === "PLAYER_PROGRESS") {
-        const bg = document.getElementById("player-modal-bg");
-        const animeId = bg ? bg._currentAnimeItem?.id : null;
+        _confirmPendingAnimeBySignal();
         if (animeId && norm.duration > 0) {
-          StreamXHistory.updateProgress(animeId, "anime", norm.currentTime, norm.duration, null, _activeEpisodeNumber, _activeProvider, _currentActiveAudioMode);
+          _recordAnimeEmbedProgress(animeId, animeMedia, norm.currentTime, norm.duration);
         }
       } else if (norm.type === "PLAYER_ENDED") {
+        _confirmPendingAnimeBySignal();
+        if (animeId) {
+          StreamXHistory.markCompleted?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode);
+        }
         const autoNextPref = localStorage.getItem("streamx_auto_next") !== "false";
         if (autoNextPref) {
           console.log("[ZokoAnime] Video ended. Showing auto-next countdown...");
           showAutoNextCountdown();
         }
       } else if (norm.type === "PLAYER_ERROR") {
+        _cancelPendingAnimeConfirm();
         console.warn("[ZokoAnime] Received player error event:", norm.message);
         handlePlaybackFailure();
       }
       return;
     }
 
-    // 2. MegaVid (channel: "kisskh") & Other Embed Providers
-    if (event.source === iframe.contentWindow || event.origin === "https://megavid.buzz") {
+    // 2. MegaVid (channel: "kisskh") & Other Embed Providers (strictly from active iframe)
+    if (event.source === iframe.contentWindow) {
       let data = event.data;
       if (typeof data === "string") {
         try { data = JSON.parse(data); } catch (e) {}
@@ -6370,15 +6826,17 @@ const App = (() => {
         if (data.channel === "kisskh") {
           console.log("[MegaVid] Received event:", data.event, data);
           if (data.event === "complete") {
+            _confirmPendingAnimeBySignal();
+            if (animeId) StreamXHistory.markCompleted?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode);
             const autoNextPref = localStorage.getItem("streamx_auto_next") !== "false";
             if (autoNextPref) showAutoNextCountdown();
           } else if (data.event === "time" || data.event === "progress") {
-            const bg = document.getElementById("player-modal-bg");
-            const animeId = bg ? bg._currentAnimeItem?.id : null;
+            _confirmPendingAnimeBySignal();
             if (animeId && data.currentTime) {
-              StreamXHistory.updateProgress(animeId, "anime", Number(data.currentTime), Number(data.duration || 0), null, _activeEpisodeNumber, _activeProvider, _currentActiveAudioMode);
+              _recordAnimeEmbedProgress(animeId, animeMedia, Number(data.currentTime), Number(data.duration || 0));
             }
           } else if (data.event === "error") {
+            _cancelPendingAnimeConfirm();
             console.warn("[MegaVid] Playback error event received");
             handlePlaybackFailure();
           }
@@ -6386,42 +6844,47 @@ const App = (() => {
         }
 
         if (data.type === "watching-log") {
-          const bg = document.getElementById("player-modal-bg");
-          const animeId = bg ? bg._currentAnimeItem?.id : null;
+          _confirmPendingAnimeBySignal();
           if (animeId && data.currentTime) {
-            StreamXHistory.updateProgress(animeId, "anime", Number(data.currentTime), Number(data.duration || 0), null, _activeEpisodeNumber, _activeProvider, _currentActiveAudioMode);
+            _recordAnimeEmbedProgress(animeId, animeMedia, Number(data.currentTime), Number(data.duration || 0));
           }
           return;
         }
 
         // VidSync postMessage handling
         if (data.type === "VIDSYNC_READY" || (event.origin === "https://vidsync.pro" && (data.type === "ready" || data.event === "ready"))) {
+          _confirmPendingAnimeBySignal();
           console.log("[VidSync] Player is ready");
           return;
         }
         if (data.type === "VIDSYNC_ERROR" || (event.origin === "https://vidsync.pro" && (data.type === "error" || data.event === "error"))) {
+          _cancelPendingAnimeConfirm();
           console.warn("[VidSync] Playback error received:", data);
           handlePlaybackFailure();
           return;
         }
 
         if (data.type === "complete" || data.type === "ended" || data.event === "ended" || data.event === "complete") {
+          _confirmPendingAnimeBySignal();
+          if (animeId) StreamXHistory.markCompleted?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode);
           const autoNextPref = localStorage.getItem("streamx_auto_next") !== "false";
           if (autoNextPref) showAutoNextCountdown();
         } else if ((data.type === "time" || data.type === "timeupdate" || data.event === "timeupdate") && (data.data || data.currentTime)) {
-          const bg = document.getElementById("player-modal-bg");
-          const animeId = bg ? bg._currentAnimeItem?.id : null;
+          _confirmPendingAnimeBySignal();
           const cur = Number(data.currentTime || data.data?.currentTime || 0);
           const dur = Number(data.duration || data.data?.duration || 0);
           if (animeId && dur > 0) {
-            StreamXHistory.updateProgress(animeId, "anime", cur, dur, null, _activeEpisodeNumber, _activeProvider, _currentActiveAudioMode);
+            _recordAnimeEmbedProgress(animeId, animeMedia, cur, dur);
             if (cur >= dur - 2 && dur > 30) {
+              StreamXHistory.markCompleted?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode);
               const autoNextPref = localStorage.getItem("streamx_auto_next") !== "false";
               if (autoNextPref && !autoNextInterval) showAutoNextCountdown();
             }
           }
         }
       } else if (typeof event.data === "string" && (event.data === "ended" || event.data === "complete" || event.data.includes("ended") || event.data.includes("complete"))) {
+        _confirmPendingAnimeBySignal();
+        if (animeId) StreamXHistory.markCompleted?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode);
         const autoNextPref = localStorage.getItem("streamx_auto_next") !== "false";
         if (autoNextPref) showAutoNextCountdown();
       }
@@ -6431,6 +6894,7 @@ const App = (() => {
   window.addEventListener("message", handleWindowMessage);
 
   function handlePlaybackFailure() {
+    _cancelPendingAnimeConfirm();
     console.warn(`[Player] Playback failed for ${_activeProvider}.`);
     const controlsWrap = document.getElementById("anime-player-controls");
     if (controlsWrap) {
@@ -6527,7 +6991,9 @@ const App = (() => {
         newIframe.style.cssText = "width:100%; height:100%; aspect-ratio:16/9; background:#000; border-radius:8px; border:0; display:block !important;";
         if (embedUrl) newIframe.src = embedUrl;
         parent.replaceChild(newIframe, iframe);
+        return newIframe;
       }
+      return null;
     } else if (mode === "video") {
       if (iframe) {
         const parent = iframe.parentNode;
@@ -6569,8 +7035,10 @@ const App = (() => {
     }
   }
 
-  async function playAnimeEpisode(episodeId, episodeNumber, audioOverride = null) {
-    console.log(">>> Playing anime episode:", episodeId, "Episode Number:", episodeNumber, "Active Provider in memory:", _activeProvider);
+  async function playAnimeEpisode(episodeId, episodeNumber, audioOverride = null, playOptions = {}) {
+    const parsedEpNum = parseInt(episodeNumber, 10);
+    const playToken = ++_animePlayToken;
+    _cancelPendingAnimeConfirm();
 
     if (window.HeroTrailerController) {
       window.HeroTrailerController.setFullPlayerActive(true);
@@ -6579,17 +7047,17 @@ const App = (() => {
     }
 
     _activeEpisodeId = episodeId;
-    _activeEpisodeNumber = parseInt(episodeNumber);
+    _activeEpisodeNumber = parsedEpNum;
     _updateCurrentlyPlayingUI();
 
     const bg = document.getElementById("player-modal-bg");
     const item = bg ? bg._currentAnimeItem : null;
     const animeId = item ? item.id : "";
+    const animeMedia = (item && item.media) ? item.media : "anime";
 
     const playerWrap = document.getElementById("anime-player-wrap");
     const controlsWrap = document.getElementById("anime-player-controls");
     const video = document.getElementById("anime-video-player");
-    const iframe = document.getElementById("anime-iframe-player");
 
     if (!playerWrap || !controlsWrap || !video) return;
 
@@ -6605,60 +7073,63 @@ const App = (() => {
       _hlsInstance = null;
     }
 
+    // 1. Determine requested audio
+    let requestedAudio = _toUiAudioMode(audioOverride || _currentActiveAudioMode || localStorage.getItem("streamx_sub_dub") || "sub");
+
+    // 2. Resolve target provider/server:
+    // explicit user click / providerOverride wins; otherwise restore per-(episode, audio) saved provider.
+    let targetServer = _activeProvider || "server1";
+    if (playOptions && playOptions.providerOverride) {
+      targetServer = _normalizeAnimeProviderKey(playOptions.providerOverride) || targetServer;
+    } else if (!playOptions || (!playOptions.explicitServer && !playOptions.isFallback)) {
+      targetServer = _resolvePreferredAnimeProvider(animeId, animeMedia, parsedEpNum, requestedAudio);
+    }
+    _activeProvider = targetServer;
+    const isFallbackAttempt = Boolean(playOptions && playOptions.isFallback);
+    _isAnimeFallbackSession = isFallbackAttempt;
+
+    console.log(">>> Playing anime episode:", episodeId, "Episode Number:", parsedEpNum, "Audio:", requestedAudio, "Target Server:", targetServer);
+
+    // Play short 3D brand bumper before starting episode stream (skip on server/audio switch or retry)
+    if (!playOptions?.skipIntro && !playOptions?.explicitServer && !playOptions?.isStreamSwitch && !playOptions?.isFallback && window.CineJoyIntro && typeof window.CineJoyIntro.playPlaybackIntro === "function") {
+      const introRes = await window.CineJoyIntro.playPlaybackIntro({ media: animeMedia, id: animeId, episode: parsedEpNum });
+      if (playToken !== _animePlayToken || (introRes && introRes.cancelled)) return;
+    }
+
     try {
-      const backendUrl = getBackendUrl();
-      const targetServer = _activeProvider || "server1";
-
-      // 1. Determine requested audio
-      let requestedAudio = (audioOverride || localStorage.getItem("streamx_sub_dub") || "sub").toLowerCase();
-
-      // Check last watched position for resume
-      const lastWatch = StreamXHistory.getLastEpisode(animeId, requestedAudio);
+      // Check saved position for this exact episode & audio variant
+      const epRec = (animeId !== "" && typeof StreamXHistory !== "undefined" && typeof StreamXHistory.getEpisodeRecord === "function")
+        ? StreamXHistory.getEpisodeRecord(animeId, animeMedia, null, _activeEpisodeNumber, requestedAudio, episodeId)
+        : null;
       const resumePref = localStorage.getItem("streamx_resume_playback") !== "false";
-      const startPos = (resumePref && lastWatch && lastWatch.episode === _activeEpisodeNumber && lastWatch.progress > 5)
-        ? Math.floor(lastWatch.progress)
+      const startPos = (resumePref && epRec && !epRec.completed && epRec.progress > 5 && (!epRec.duration || epRec.progress < epRec.duration - 15))
+        ? Math.floor(epRec.progress)
         : 0;
 
-      // 2. Fetch sources from backend
-      const url = `${backendUrl}/api/anime/sources/${encodeURIComponent(episodeId)}?provider=${targetServer}&animeId=${animeId}&episodeNumber=${_activeEpisodeNumber}&type=${requestedAudio}&start=${startPos}`;
-      console.log(">>> Requesting episode sources from:", url);
+      // Fetch sources from backend
+      const result = await _fetchAnimeJsonWithFailover((baseUrl) => (
+        `${baseUrl}/api/anime/sources/${encodeURIComponent(episodeId)}?provider=${targetServer}&animeId=${animeId}&episodeNumber=${_activeEpisodeNumber}&type=${requestedAudio}&start=${startPos}`
+      ));
 
-      let data = null;
-      try {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 7000);
-        const res = await fetch(url, { signal: ctrl.signal });
-        clearTimeout(t);
-        if (res.ok) data = await res.json();
-      } catch (srcErr) {
-        console.warn(`[Sources] Primary fetch to ${url} failed (${srcErr.message}). Trying failover...`);
-        const altBase = window.handleBackendFailover ? window.handleBackendFailover(backendUrl) : null;
-        if (altBase && altBase !== backendUrl) {
-          try {
-            const altUrl = `${altBase}/api/anime/sources/${encodeURIComponent(episodeId)}?provider=${targetServer}&animeId=${animeId}&episodeNumber=${_activeEpisodeNumber}&type=${requestedAudio}&start=${startPos}`;
-            const ctrl = new AbortController();
-            const t = setTimeout(() => ctrl.abort(), 7000);
-            const res = await fetch(altUrl, { signal: ctrl.signal });
-            clearTimeout(t);
-            if (res.ok) data = await res.json();
-          } catch (altErr) {
-            console.warn("[Sources] Failover backend also failed:", altErr.message);
-          }
-        }
+      if (playToken !== _animePlayToken) return;
+
+      if (result.networkError) {
+        throw new Error("Could not connect to anime streaming service. Please check your connection or choose another server.");
       }
 
-      if (!data || data.success === false) {
-        throw new Error((data && data.error) || "No streaming sources resolved");
+      const data = result.body;
+      if (!result.ok || !data || data.success === false) {
+        throw new Error((data && data.error) || `Streaming server returned HTTP ${result.status}`);
       }
 
-      // 3. Update active provider and capabilities
-      if (data.provider && !_activeProvider) {
-        _activeProvider = data.provider;
-        localStorage.setItem("streamx_anime_provider", _activeProvider);
-      }
+      // Resolve actual initialized provider slot (handle backend failover cleanly)
+      const resolvedProv = _normalizeAnimeProviderKey(data.provider) || targetServer;
+      const didFailover = Boolean(data.isFallback || (resolvedProv !== targetServer));
+      _isAnimeFallbackSession = isFallbackAttempt || didFailover;
+      _activeProvider = resolvedProv;
 
       _currentSupportedAudioModes = data.supportedAudioModes || (data.sources?.some(s => s.quality === "DUB") ? ["sub", "dub"] : ["sub"]);
-      
+
       // If requested audio is not supported by this provider, switch to first supported audio mode
       if (!_currentSupportedAudioModes.includes(requestedAudio)) {
         requestedAudio = _currentSupportedAudioModes[0] || "sub";
@@ -6667,13 +7138,6 @@ const App = (() => {
       localStorage.setItem("streamx_sub_dub", requestedAudio);
 
       _currentEpisodeSources = data;
-
-      // Record in Continue Watching / History
-      if (item) {
-        StreamXHistory.recordWatch(item, null, _activeEpisodeNumber, _activeProvider, requestedAudio);
-        _markEpisodeWatched(item.id, episodeId);
-        _updateCurrentlyPlayingUI();
-      }
 
       // Close helper overlays on episode load
       const helpOverlay = document.getElementById("anime-help-overlay");
@@ -6695,18 +7159,34 @@ const App = (() => {
         _updatePrevNextEpisodeButtons(episodeId, _activeEpisodeNumber);
       }
 
-      // 4. Handle EMBED vs DIRECT SOURCE
+      const playbackMeta = {
+        token: playToken,
+        item,
+        episodeId,
+        episodeNumber: _activeEpisodeNumber,
+        providerKey: resolvedProv,
+        audio: requestedAudio,
+        isFallback: _isAnimeFallbackSession
+      };
+
+      // Handle EMBED vs DIRECT SOURCE (persist history ONLY after credible init signal)
       if (data.type === "embed") {
-        // Embed Provider (Servers 2-9, or Server 1 embed)
         const embedUrl = data.embedUrl || (data.sources && data.sources[0]?.url);
+        if (!embedUrl) {
+          throw new Error("No embed stream URL returned by server");
+        }
         console.log(">>> Loading embed iframe URL:", embedUrl);
-        _setAnimePlayerMode("embed", embedUrl, _activeProvider || targetServer || data.provider);
+        const mountedIframe = _setAnimePlayerMode("embed", embedUrl, resolvedProv);
         _renderPlayerControls(data, null);
+        if (item && mountedIframe) {
+          _beginAnimeEmbedConfirmation({
+            ...playbackMeta,
+            iframeEl: mountedIframe
+          });
+        }
       } else {
-        // Direct Source / HLS Provider (Server 2 MegaVid, Server 1 Anikoto)
         let selectedSource = null;
         if (Array.isArray(data.sources) && data.sources.length > 0) {
-          // If Server 1 returns multiple sources (SUB / DUB)
           const matched = data.sources.find(s => s.quality?.toLowerCase() === requestedAudio || s.audio?.toLowerCase() === requestedAudio);
           selectedSource = matched || data.sources[0];
         }
@@ -6716,13 +7196,15 @@ const App = (() => {
         }
 
         _renderPlayerControls(data, selectedSource);
-        _playSource(selectedSource.url, selectedSource);
+        _playSource(selectedSource.url, selectedSource, playbackMeta);
       }
     } catch (err) {
+      if (playToken !== _animePlayToken) return;
+      _cancelPendingAnimeConfirm();
       console.error("Failed to play anime episode:", err);
       controlsWrap.innerHTML = `<p style="color:var(--primary); font-size:12px; text-align:center;">Failed to load stream on ${_esc(_serverLabel(_activeProvider))}: ${_esc(err.message)}.</p>`;
       setTimeout(() => {
-        handlePlaybackFailure();
+        if (playToken === _animePlayToken) handlePlaybackFailure();
       }, 1500);
     }
   }
@@ -7111,9 +7593,8 @@ const App = (() => {
     }
   }
 
-  function _playSource(url, sourceObj = null) {
+  function _playSource(url, sourceObj = null, playbackMeta = null) {
     const video = document.getElementById("anime-video-player");
-    const iframe = document.getElementById("anime-iframe-player");
     const bg = document.getElementById("player-modal-bg");
     if (!video || !url) return;
 
@@ -7149,6 +7630,7 @@ const App = (() => {
     const episodeTitleSpan = document.getElementById("anime-title-episode");
     const titleOverlay = document.getElementById("anime-title-overlay");
     const animeItem = bg._currentAnimeItem;
+    const animeMedia = (animeItem && animeItem.media) ? animeItem.media : "anime";
     if (seriesTitleSpan && animeItem) {
       seriesTitleSpan.textContent = animeItem.title || "Anime";
     }
@@ -7179,24 +7661,53 @@ const App = (() => {
     const showBuffer = () => { if (bufferOverlay) bufferOverlay.style.display = "flex"; };
     const hideBuffer = () => { if (bufferOverlay) bufferOverlay.style.display = "none"; };
 
-    video.onwaiting = showBuffer;
-    video.onseeking = showBuffer;
-    video.onplaying = hideBuffer;
-    video.oncanplay = hideBuffer;
-    video.onseeked = hideBuffer;
+    let hasAppliedResume = false;
+    let hasCommittedDirectInit = false;
+    const commitDirectInit = () => {
+      if (hasCommittedDirectInit) return;
+      if (playbackMeta && playbackMeta.token !== _animePlayToken) return;
+      hasCommittedDirectInit = true;
+      if (playbackMeta && playbackMeta.item) {
+        _commitAnimeProviderConfirmation({
+          id: `direct_${Date.now()}_${Math.random()}`,
+          confirmed: false,
+          ...playbackMeta
+        });
+      }
+    };
 
-    video.onloadedmetadata = () => {
-      const resumePref = localStorage.getItem("streamx_resume_playback") !== "false";
-      if (resumePref) {
-        const animeId = bg._currentAnimeItem?.id;
-        const history = StreamXHistory.getWatchHistory().find(i => i.id === animeId && i.media === "anime");
-        if (history && history.episode === _activeEpisodeNumber && history.progress > 5 && history.progress < (history.duration - 15)) {
-          console.log(`[Playback Resume] Seeking to: ${history.progress}s`);
-          video.currentTime = history.progress;
+    const applyDirectResume = () => {
+      if (!hasAppliedResume) {
+        hasAppliedResume = true;
+        const resumePref = localStorage.getItem("streamx_resume_playback") !== "false";
+        if (resumePref) {
+          const animeId = bg._currentAnimeItem?.id;
+          const epRec = (animeId != null && animeId !== "" && typeof StreamXHistory !== "undefined")
+            ? (StreamXHistory.getEpisodeRecord?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode, _activeEpisodeId)
+              || StreamXHistory.getLastEpisode?.(animeId, _currentActiveAudioMode))
+            : null;
+          if (epRec && !epRec.completed && epRec.episode === _activeEpisodeNumber && epRec.progress > 5 && (!epRec.duration || epRec.progress < epRec.duration - 15)) {
+            console.log(`[Playback Resume] Seeking to: ${epRec.progress}s`);
+            try { video.currentTime = epRec.progress; } catch (_) {}
+          }
         }
       }
+      commitDirectInit();
       hideBuffer();
     };
+
+    video.onwaiting = showBuffer;
+    video.onseeking = showBuffer;
+    video.onplaying = () => {
+      hideBuffer();
+      commitDirectInit();
+    };
+    video.oncanplay = () => {
+      hideBuffer();
+      commitDirectInit();
+    };
+    video.onseeked = hideBuffer;
+    video.onloadedmetadata = applyDirectResume;
 
     video.onplay = () => {
       const savedRate = localStorage.getItem("streamx_playback_rate");
@@ -7213,6 +7724,10 @@ const App = (() => {
     };
 
     video.onended = () => {
+      const animeId = bg._currentAnimeItem?.id;
+      if (animeId != null && animeId !== "" && typeof StreamXHistory !== "undefined") {
+        StreamXHistory.markCompleted?.(animeId, animeMedia, null, _activeEpisodeNumber, _currentActiveAudioMode);
+      }
       const autoNextPref = localStorage.getItem("streamx_auto_next") !== "false";
       if (autoNextPref) {
         console.log("Video ended. Auto next countdown...");
@@ -7225,11 +7740,22 @@ const App = (() => {
     let lastSaveTime = 0;
     video.ontimeupdate = () => {
       const nowTime = Date.now();
-      if (nowTime - lastSaveTime > 2500) {
+      if (nowTime - lastSaveTime > 3000) {
         lastSaveTime = nowTime;
         const animeId = bg._currentAnimeItem?.id;
         if (animeId && video.duration) {
-          StreamXHistory.updateProgress(animeId, "anime", video.currentTime, video.duration, null, _activeEpisodeNumber);
+          const provArg = _isAnimeFallbackSession ? null : _activeProvider;
+          StreamXHistory.updateProgress(
+            animeId,
+            animeMedia,
+            video.currentTime,
+            video.duration,
+            null,
+            _activeEpisodeNumber,
+            provArg,
+            _currentActiveAudioMode,
+            provArg
+          );
         }
       }
 
@@ -7269,7 +7795,13 @@ const App = (() => {
     const isMP4 = (sourceObj && !sourceObj.isM3U8 && !sourceObj.isEmbed && url.includes(".mp4")) || url.includes(".mp4") || url.includes("/video.mp4");
     const isEmbed = (sourceObj && sourceObj.isEmbed) || (!isM3U8 && !isMP4 && (url.includes("megaplay.buzz") || url.includes("/stream/") || url.includes("anikoto") || url.includes("/embed") || url.includes("/e/")));
     if (isEmbed) {
-      _setAnimePlayerMode("embed", url, _activeProvider);
+      const mountedIframe = _setAnimePlayerMode("embed", url, _activeProvider);
+      if (playbackMeta && playbackMeta.item && mountedIframe) {
+        _beginAnimeEmbedConfirmation({
+          ...playbackMeta,
+          iframeEl: mountedIframe
+        });
+      }
     } else {
       _setAnimePlayerMode("video");
 
@@ -7277,6 +7809,7 @@ const App = (() => {
         if (!isEmbed && video.src) {
           console.warn("Video element error encountered. Trying next provider...", e);
           video.onerror = null;
+          _cancelPendingAnimeConfirm();
           handlePlaybackFailure();
         }
       };
@@ -7323,6 +7856,7 @@ const App = (() => {
                 default:
                   console.error("Fatal unrecoverable HLS error");
                   hls.destroy();
+                  _cancelPendingAnimeConfirm();
                   handlePlaybackFailure();
                   break;
               }
@@ -7338,6 +7872,7 @@ const App = (() => {
               b.textContent = `${video.videoHeight}p`;
               b.style.display = "block";
             }
+            applyDirectResume();
             video.play().catch(e => console.log("Auto-play blocked:", e));
           };
         } else {
@@ -7353,6 +7888,7 @@ const App = (() => {
             b.textContent = `${video.videoHeight}p`;
             b.style.display = "block";
           }
+          applyDirectResume();
           video.play().catch(e => console.log("Auto-play blocked:", e));
         };
         video.load();
@@ -7376,13 +7912,22 @@ const App = (() => {
     if (targetBtn) {
       targetBtn.classList.add("active");
     }
+    const bg = document.getElementById("player-modal-bg");
     const matchedSource = _currentEpisodeSources?.sources?.find(s => s.url === url);
-    _playSource(url || matchedSource?.url, matchedSource || { url });
+    _playSource(url || matchedSource?.url, matchedSource || { url }, {
+      token: _animePlayToken,
+      item: bg?._currentAnimeItem || null,
+      episodeId: _activeEpisodeId,
+      episodeNumber: _activeEpisodeNumber,
+      providerKey: _activeProvider,
+      audio: _currentActiveAudioMode,
+      isFallback: _isAnimeFallbackSession
+    });
   }
 
   function switchAudio(audioMode) {
     if (!audioMode) return;
-    const mode = audioMode.toLowerCase();
+    const mode = _toUiAudioMode(audioMode);
     console.log(`>>> Switching audio to ${mode.toUpperCase()} on active server:`, _activeProvider);
     _currentActiveAudioMode = mode;
     localStorage.setItem("streamx_sub_dub", mode);
@@ -7391,36 +7936,34 @@ const App = (() => {
     if (subdubSel) subdubSel.value = mode;
 
     if (_activeEpisodeId && _activeEpisodeNumber) {
-      playAnimeEpisode(_activeEpisodeId, _activeEpisodeNumber, mode);
+      playAnimeEpisode(_activeEpisodeId, _activeEpisodeNumber, mode, { isStreamSwitch: true, skipIntro: true });
     }
   }
 
   function retryCurrentEpisode() {
     if (_activeEpisodeId && _activeEpisodeNumber) {
       console.log(`>>> Retrying episode ${_activeEpisodeNumber} on server ${_activeProvider}...`);
-      playAnimeEpisode(_activeEpisodeId, _activeEpisodeNumber, _currentActiveAudioMode);
+      playAnimeEpisode(_activeEpisodeId, _activeEpisodeNumber, _currentActiveAudioMode, { explicitServer: true, skipIntro: true });
     }
   }
 
   function switchProvider(providerName) {
     console.log(">>> Selected server (frontend switchProvider):", providerName);
     const bg = document.getElementById("player-modal-bg");
-    const item = bg._currentAnimeItem;
+    const item = bg?._currentAnimeItem;
     if (!item) return;
 
-    // Immediately update active provider in memory and persistence
-    _activeProvider = providerName;
-    const rememberServer = localStorage.getItem("streamx_remember_server") !== "false";
-    if (rememberServer) {
-      localStorage.setItem("streamx_anime_provider", providerName);
-    }
+    // Update active provider in memory only; persisted to Watch History & localStorage ONLY after credible init
+    _cancelPendingAnimeConfirm();
+    _activeProvider = _normalizeAnimeProviderKey(providerName) || providerName;
+    _isAnimeFallbackSession = false;
 
     // Immediately highlight the selected server button in the DOM for instant visual feedback
     const controlsWrap = document.getElementById("anime-player-controls");
     if (controlsWrap) {
       controlsWrap.querySelectorAll(".anime-ctrl-btn").forEach(btn => {
         if (btn.getAttribute("onclick")?.includes("switchProvider")) {
-          const isTarget = btn.getAttribute("onclick").includes(`'${providerName}'`);
+          const isTarget = btn.getAttribute("onclick").includes(`'${_activeProvider}'`);
           btn.classList.toggle("active", isTarget);
         }
       });
@@ -7428,10 +7971,10 @@ const App = (() => {
 
     // If already playing or selected an episode, switch the playback stream directly!
     if (_activeEpisodeId && _activeEpisodeNumber) {
-      console.log(`>>> Instantly switching playback stream to ${providerName} for episode ${_activeEpisodeNumber}...`);
-      playAnimeEpisode(_activeEpisodeId, _activeEpisodeNumber, _currentActiveAudioMode);
+      console.log(`>>> Instantly switching playback stream to ${_activeProvider} for episode ${_activeEpisodeNumber}...`);
+      playAnimeEpisode(_activeEpisodeId, _activeEpisodeNumber, _currentActiveAudioMode, { explicitServer: true, skipIntro: true });
     } else {
-      _fetchAnimeEpisodes(item.id, providerName);
+      _fetchAnimeEpisodes(item.id, _activeProvider);
     }
   }
 
@@ -8029,7 +8572,9 @@ const App = (() => {
     // 1. Render Continue Watching in profile
     const continueContainer = document.getElementById("profile-continue-row");
     if (continueContainer) {
-      const historyItems = StreamXHistory.getWatchHistory() || [];
+      const historyItems = (typeof StreamXHistory !== "undefined" && typeof StreamXHistory.getContinueWatchingList === "function")
+        ? StreamXHistory.getContinueWatchingList()
+        : (StreamXHistory.getWatchHistory() || []);
       if (!historyItems.length) {
         continueContainer.innerHTML = `<div class="empty-state" style="padding:20px; font-size:13px; color:var(--text3);"><p>No items in continue watching yet. Start exploring movies and anime!</p></div>`;
       } else {
@@ -8203,7 +8748,9 @@ const App = (() => {
     const grid = document.getElementById("continue-page-grid");
     if (!grid) return;
 
-    const watched = StreamXHistory.getWatchHistory();
+    const watched = (typeof StreamXHistory !== "undefined" && typeof StreamXHistory.getContinueWatchingList === "function")
+      ? StreamXHistory.getContinueWatchingList()
+      : StreamXHistory.getWatchHistory();
 
     if (!watched.length) {
       grid.innerHTML = renderEmptyState({
@@ -8299,6 +8846,7 @@ const App = (() => {
     nextHero,
     toggleHeroSound,
     openItem,
+    resumeItem,
     openBrowse,
     toggleWL,
     showPage,
